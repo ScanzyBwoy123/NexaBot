@@ -1034,7 +1034,7 @@ test('pairing endpoint accepts an authenticated account', async () => {
     JSON.stringify({ phoneNumber: '999999999999' })
   ]);
   req.method = 'POST';
-  req.url = '/pairing/request';
+  req.url = '/pairing/request?source=test';
   req.headers = {
     authorization: 'Bearer valid-access-token'
   };
