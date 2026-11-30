@@ -32,7 +32,7 @@ function parseChromiumLockOwnerPid(target) {
     return null;
   }
 
-  const match = target.match(/-(\\d+)$/);
+  const match = target.match(/-(\d+)$/);
   return match ? match[1] : null;
 }
 
