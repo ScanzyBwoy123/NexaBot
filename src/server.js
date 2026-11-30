@@ -234,6 +234,57 @@ function createRequestHandler(options = {}) {
   });
   return;
 }
+      if (req.method === 'GET' && requestPath === '/session/status') {
+        const sendJson = (status, data) => {
+          res.writeHead(status, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+          });
+          res.end(JSON.stringify(data));
+        };
+
+        const authorization = req.headers.authorization || '';
+        const accessToken = authorization.startsWith('Bearer ')
+          ? authorization.slice(7).trim()
+          : '';
+        const user = supabaseAuth
+          ? await supabaseAuth.verifyAccessToken(accessToken)
+          : null;
+
+        if (!user) {
+          sendJson(401, { success: false, error: 'Unauthorized' });
+          return;
+        }
+
+        const accountService = options.supabase
+          ? createAccountService(options.supabase)
+          : null;
+        const account = accountService
+          ? await accountService.getAccountForUser(user.id)
+          : null;
+
+        if (!account) {
+          sendJson(404, {
+            success: false,
+            error: 'NexaBot account not found.'
+          });
+          return;
+        }
+
+        const session = options.sessionManager?.getSession(account.id);
+        const pairingReady = Boolean(
+          session && options.sessionManager?.getClient(account.id)
+        );
+
+        sendJson(200, {
+          success: true,
+          session: session
+            ? { ...session, pairingReady }
+            : { accountId: account.id, status: 'not_started', pairingReady: false },
+          phoneNumber: account.phoneNumber
+        });
+        return;
+      }
             if (req.method === 'POST' && requestPath === '/accounts/register') {
         const sendJson = (status, data) => {
           res.writeHead(status, {
