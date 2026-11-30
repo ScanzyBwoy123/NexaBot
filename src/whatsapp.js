@@ -26,6 +26,16 @@ try {
   );
 }
 
+// Chromium SingletonLock symlink targets use the form hostname-pid.
+function parseChromiumLockOwnerPid(target) {
+  if (typeof target !== 'string') {
+    return null;
+  }
+
+  const match = target.match(/-(\\d+)$/);
+  return match ? match[1] : null;
+}
+
 // Inspect Chromium processes. Called after initialization fails.
 function inspectChromiumProcesses() {
   try {
@@ -107,10 +117,10 @@ function createWhatsAppClient(options = {}) {
 
       if (details.isSymbolicLink()) {
         target = fs.readlinkSync(lockPath);
-        const pidMatch = target.match(/-(\\d+)$/);
+        const ownerPidValue = parseChromiumLockOwnerPid(target);
 
-        if (pidMatch) {
-          ownerPid = pidMatch[1];
+        if (ownerPidValue) {
+          ownerPid = ownerPidValue;
           const procPath = path.join('/proc', ownerPid);
 
           ownerAlive = fs.existsSync(procPath);
@@ -120,7 +130,7 @@ function createWhatsAppClient(options = {}) {
               ownerCommand = fs.readFileSync(
                 path.join(procPath, 'cmdline'),
                 'utf8'
-              ).replace(/\\0/g, ' ').trim().slice(0, 300);
+              ).replace(/\0/g, ' ').trim().slice(0, 300);
             } catch {
               ownerCommand = 'unavailable';
             }
@@ -503,5 +513,6 @@ module.exports = {
   registerWhatsAppEvents,
   registerMessageHandler,
   startWhatsApp,
-  requestPairingCode
+  requestPairingCode,
+  parseChromiumLockOwnerPid
 };
