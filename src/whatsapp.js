@@ -96,13 +96,57 @@ function createWhatsAppClient(options = {}) {
   console.log('[Diagnostics] Expected Chromium profile:', profileDir);
 
   for (const file of lockFiles) {
-    console.log(
-      `[Diagnostics] ${file}:`,
-      fs.existsSync(path.join(profileDir, file))
-        ? 'EXISTS'
-        : 'NOT FOUND'
-    );
+    const lockPath = path.join(profileDir, file);
+
+    try {
+      const details = fs.lstatSync(lockPath);
+      let target = null;
+      let ownerPid = null;
+      let ownerAlive = null;
+      let ownerCommand = null;
+
+      if (details.isSymbolicLink()) {
+        target = fs.readlinkSync(lockPath);
+        const pidMatch = target.match(/-(\\d+)$/);
+
+        if (pidMatch) {
+          ownerPid = pidMatch[1];
+          const procPath = path.join('/proc', ownerPid);
+
+          ownerAlive = fs.existsSync(procPath);
+
+          if (ownerAlive) {
+            try {
+              ownerCommand = fs.readFileSync(
+                path.join(procPath, 'cmdline'),
+                'utf8'
+              ).replace(/\\0/g, ' ').trim().slice(0, 300);
+            } catch {
+              ownerCommand = 'unavailable';
+            }
+          }
+        }
+      }
+
+      console.log(`[Diagnostics] ${file}:`, {
+        exists: true,
+        isSymbolicLink: details.isSymbolicLink(),
+        target,
+        ownerPid,
+        ownerAlive,
+        ownerCommand
+      });
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        console.log(`[Diagnostics] ${file}: NOT FOUND`);
+      } else {
+        console.log(`[Diagnostics] ${file} inspection failed:`, error.message);
+      }
+    }
   }
+
+  // Never delete Chromium Singleton* files automatically: a live Chromium
+  // process may own them, and removing active locks can corrupt the profile.
 
   const client = new Client({
     authTimeoutMs: 120000,
