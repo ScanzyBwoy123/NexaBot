@@ -2206,3 +2206,30 @@ test('startWhatsApp preserves initialization error when onCleanupError callback 
     { message: 'Initialization failed' }
   );
 });
+
+
+test('Chromium lock diagnostics extracts a PID from a hostname-PID target', () => {
+  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
+
+  assert.equal(
+    parseChromiumLockOwnerPid('nexabot-8f5ddc577-9wppk-28'),
+    '28'
+  );
+});
+
+test('Chromium lock diagnostics does not treat a numeric-only target as a PID', () => {
+  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
+
+  assert.equal(
+    parseChromiumLockOwnerPid('7982704602740603820'),
+    null
+  );
+});
+
+test('Chromium lock diagnostics safely handles missing or invalid targets', () => {
+  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
+
+  assert.equal(parseChromiumLockOwnerPid(null), null);
+  assert.equal(parseChromiumLockOwnerPid(undefined), null);
+  assert.equal(parseChromiumLockOwnerPid('hostname-without-pid'), null);
+});
