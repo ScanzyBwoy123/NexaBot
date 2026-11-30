@@ -208,11 +208,25 @@ function createRequestHandler(options = {}) {
     return;
   }
 
-  const session = await options.sessionManager.startSession({
+  const startPromise = options.sessionManager.startSession({
     accountId: account.id,
     phoneNumber: account.phoneNumber,
     commandEngine: options.commandEngine
   });
+
+  // WhatsApp/Chromium initialization can take a long time. Keep the HTTP
+  // request responsive while the session manager tracks startup in background.
+  startPromise.catch(error => {
+    console.error('[Session] Background startup failed:', {
+      accountId: account.id,
+      message: error?.message
+    });
+  });
+
+  const session = options.sessionManager.getSession(account.id) || {
+    accountId: account.id,
+    status: 'starting'
+  };
 
   sendJson(202, {
     success: true,
@@ -288,7 +302,7 @@ function createRequestHandler(options = {}) {
         });
         return;
       }
-          if (req.method === 'POST' && req.url === '/pairing/request') {
+          if (req.method === 'POST' && requestPath === '/pairing/request') {
                 const authorization = req.headers.authorization || '';
         const accessToken = authorization.startsWith('Bearer ')
           ? authorization.slice(7)
