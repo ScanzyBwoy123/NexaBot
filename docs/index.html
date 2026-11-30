@@ -103,23 +103,23 @@
   <button type="submit">Sign in to NexaBot</button>
 </form>
       <form id="pairingForm">
-        <label for="phoneNumber">WhatsApp phone number</label>
+        <label for="phoneNumber">Registered WhatsApp phone number</label>
         <input
           id="phoneNumber"
           type="tel"
-          placeholder="233241234567"
+          placeholder="Sign in to load your registered number"
           autocomplete="tel"
+          readonly
           required
         >
-        <button type="submit" disabled>
-          Pairing temporarily unavailable
+        <button id="pairingButton" type="submit" disabled>
+          Waiting for WhatsApp session
         </button>
       </form>
 
-      <div class="notice" id="notice" role="status">
-        The pairing service is being prepared. Live pairing will become
-        available after secure account authorization is implemented.
-      </div>
+      <div class="notice" id="notice" role="status" aria-live="polite"></div>
+      <div class="notice" id="pairingCode" role="status" aria-live="polite"
+        style="display:none; font-size:22px; font-weight:bold; letter-spacing:2px; text-align:center"></div>
 
       <div class="steps">
         <strong>How pairing will work</strong><br>
@@ -148,10 +148,52 @@
 
   const loginForm = document.getElementById('loginForm');
   const notice = document.getElementById('notice');
+  const pairingForm = document.getElementById('pairingForm');
+  const pairingButton = document.getElementById('pairingButton');
+  const pairingCode = document.getElementById('pairingCode');
+  let accessToken = null;
+  let pairingReady = false;
 
   function showNotice(message) {
     notice.textContent = message;
     notice.style.display = 'block';
+  }
+
+  async function waitForPairingReady(token) {
+    const deadline = Date.now() + 120000;
+
+    while (Date.now() < deadline) {
+      const response = await fetch(`${NEXABOT_API}/session/status`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Could not check WhatsApp session status.');
+      }
+
+      if (result.phoneNumber) {
+        document.getElementById('phoneNumber').value = result.phoneNumber;
+      }
+
+      if (result.session?.pairingReady) {
+        pairingReady = true;
+        pairingButton.disabled = false;
+        pairingButton.textContent = 'Request pairing code';
+        return;
+      }
+
+      if (result.session?.status === 'auth_failed' ||
+          result.session?.status === 'disconnected') {
+        throw new Error('WhatsApp session did not initialize. Check the service logs.');
+      }
+
+      showNotice('WhatsApp is initializing. Waiting for the pairing service...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+
+    throw new Error('WhatsApp is taking longer than expected to initialize. Please check the service logs before retrying.');
   }
 
   loginForm.addEventListener('submit', async event => {
@@ -173,7 +215,7 @@
 
       if (error) throw error;
 
-      const accessToken = data.session?.access_token;
+      accessToken = data.session?.access_token;
 
       if (!accessToken) {
         throw new Error('Login succeeded, but no access token was returned.');
@@ -196,11 +238,10 @@
         throw new Error(result.error || 'Could not start your NexaBot session.');
       }
 
-      showNotice(
-        'Your account is authenticated and your WhatsApp session has started. Pairing setup is the next step.'
-      );
-
       button.textContent = 'Signed in';
+      showNotice('Account authenticated. Waiting for WhatsApp to finish initializing...');
+      await waitForPairingReady(accessToken);
+      showNotice('WhatsApp session is ready. Request your pairing code when you are ready.');
 
     } catch (error) {
       showNotice(error.message || 'Sign-in failed. Please try again.');
@@ -209,9 +250,43 @@
     }
   });
 
-  document.getElementById('pairingForm').addEventListener('submit', event => {
+  pairingForm.addEventListener('submit', async event => {
     event.preventDefault();
-    showNotice('Please sign in before requesting WhatsApp pairing.');
+
+    if (!accessToken || !pairingReady) {
+      showNotice('Sign in and wait for the WhatsApp session to become ready.');
+      return;
+    }
+
+    pairingButton.disabled = true;
+    pairingButton.textContent = 'Requesting code...';
+    pairingCode.style.display = 'none';
+
+    try {
+      const response = await fetch(`${NEXABOT_API}/pairing/request`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({})
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Pairing code request failed.');
+      }
+
+      pairingCode.textContent = result.code;
+      pairingCode.style.display = 'block';
+      showNotice('Pairing code generated. On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number instead.');
+      pairingButton.textContent = 'Request another code';
+    } catch (error) {
+      showNotice(error.message || 'Pairing code request failed.');
+      pairingButton.textContent = 'Retry pairing code';
+    } finally {
+      pairingButton.disabled = false;
+    }
   });
 </script>
 </body>

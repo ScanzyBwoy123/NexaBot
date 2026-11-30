@@ -113,6 +113,7 @@ function createSessionManager(options = {}) {
     return {
       accountId: session.accountId,
       status: session.status,
+      pairingReady: Boolean(session.client) && !session.stopping,
       createdAt: session.createdAt
     };
   }
