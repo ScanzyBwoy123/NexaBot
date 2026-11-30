@@ -2539,7 +2539,7 @@ test('session start creates a session for the authenticated account', async () =
   assert.equal(statusCode, 202);
   assert.equal(result.success, true);
   assert.equal(result.session.accountId, 'account-uuid-1');
-  assert.equal(result.session.status, 'waiting_for_pairing');
+  assert.equal(result.session.status, 'starting');
   assert.equal(startedOptions.accountId, 'account-uuid-1');
   assert.equal(startedOptions.phoneNumber, '233241234567');
   assert.equal(startedOptions.commandEngine, commandEngine);
@@ -2736,6 +2736,12 @@ test('session start handles WhatsApp startup failures', async () => {
     })
   };
 
+  let loggedStartupError;
+  const originalConsoleError = console.error;
+  console.error = (...args) => {
+    loggedStartupError = args;
+  };
+
   const handler = createRequestHandler({
     supabase,
     sessionManager: {
@@ -2769,14 +2775,21 @@ test('session start handles WhatsApp startup failures', async () => {
     }
   };
 
-  await handler(req, res);
+  try {
+    await handler(req, res);
+    await Promise.resolve();
 
-  const result = JSON.parse(responseBody);
+    const result = JSON.parse(responseBody);
 
-  assert.equal(statusCode, 500);
-  assert.equal(result.success, false);
-  assert.equal(result.error, 'Internal server error');
-  assert.equal(responseBody.includes('WhatsApp connection failed'), false);
+    assert.equal(statusCode, 202);
+    assert.equal(result.success, true);
+    assert.equal(result.session.status, 'starting');
+    assert.equal(loggedStartupError[0], '[Session] Background startup failed:');
+    assert.equal(loggedStartupError[1].message, 'WhatsApp connection failed');
+    assert.equal(responseBody.includes('WhatsApp connection failed'), false);
+  } finally {
+    console.error = originalConsoleError;
+  }
 });
 
 
