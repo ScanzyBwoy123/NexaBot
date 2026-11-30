@@ -2778,3 +2778,76 @@ test('session start handles WhatsApp startup failures', async () => {
   assert.equal(result.error, 'Internal server error');
   assert.equal(responseBody.includes('WhatsApp connection failed'), false);
 });
+
+
+test('session start responds while WhatsApp initialization remains pending', async () => {
+  const { Readable } = require('node:stream');
+  let resolveStartup;
+  let statusCode;
+  let responseBody;
+
+  const startup = new Promise(resolve => {
+    resolveStartup = resolve;
+  });
+
+  const handler = createRequestHandler({
+    supabase: {
+      auth: {
+        getUser: async token => ({
+          data: {
+            user: token === 'valid-access-token'
+              ? { id: 'authenticated-user-1' }
+              : null
+          },
+          error: null
+        })
+      },
+      schema: () => ({
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: 'account-uuid-1',
+                  phone_e164: '233241234567',
+                  account_status: 'pairing_pending'
+                },
+                error: null
+              })
+            })
+          })
+        })
+      })
+    },
+    sessionManager: {
+      getSession: () => null,
+      startSession: () => startup
+    },
+    commandEngine: { handle: async () => {} }
+  });
+
+  const req = Readable.from(['{}']);
+  req.method = 'POST';
+  req.url = '/session/start';
+  req.headers = {
+    authorization: 'Bearer valid-access-token'
+  };
+
+  const res = {
+    headersSent: false,
+    writeHead(status) {
+      statusCode = status;
+      this.headersSent = true;
+    },
+    end(body) {
+      responseBody = body;
+    }
+  };
+
+  await handler(req, res);
+
+  assert.equal(statusCode, 202);
+  assert.equal(JSON.parse(responseBody).session.status, 'starting');
+
+  resolveStartup({ accountId: 'account-uuid-1', status: 'starting' });
+});
