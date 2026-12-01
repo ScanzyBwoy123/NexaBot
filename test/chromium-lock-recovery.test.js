@@ -9,14 +9,14 @@ const { spawn } = require('node:child_process');
 const { mkdtemp, rm } = require('node:fs/promises');
 const { recoverStaleChromiumLocks } = require('../src/whatsapp');
 
-async function makeProfile(t, socketOwner) {
+async function makeProfile(t, lockOwner) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'nexabot-lock-test-'));
   const profileDir = path.join(root, 'profile');
   fs.mkdirSync(profileDir);
 
-  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
-    fs.symlinkSync(socketOwner, path.join(profileDir, name));
-  }
+  fs.symlinkSync(lockOwner, path.join(profileDir, 'SingletonLock'));
+  fs.symlinkSync(path.join(os.tmpdir(), 'org.chromium.test', 'SingletonSocket'), path.join(profileDir, 'SingletonSocket'));
+  fs.symlinkSync('1234567890', path.join(profileDir, 'SingletonCookie'));
 
   t.after(async () => rm(root, { recursive: true, force: true }));
   return profileDir;
@@ -57,9 +57,9 @@ test('preserves locks while a Chromium process uses the exact profile', async t 
   const profileDir = path.join(root, 'profile');
   fs.mkdirSync(profileDir);
 
-  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
-    fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(profileDir, name));
-  }
+  fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(profileDir, 'SingletonLock'));
+  fs.symlinkSync(path.join(os.tmpdir(), 'org.chromium.test', 'SingletonSocket'), path.join(profileDir, 'SingletonSocket'));
+  fs.symlinkSync('1234567890', path.join(profileDir, 'SingletonCookie'));
 
   const child = spawn(process.execPath, [
     '-e',
