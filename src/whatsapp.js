@@ -51,12 +51,12 @@ function findChromiumProcessesUsingProfile(profileDir) {
 
   const matches = [];
 
-  for (const pid of entries.filter(name => /^\\d+$/.test(name))) {
+  for (const pid of entries.filter(name => /^\d+$/.test(name))) {
     try {
       const command = fs.readFileSync(
         path.join('/proc', pid, 'cmdline'),
         'utf8'
-      ).replace(/\\0/g, ' ').trim();
+      ).replace(/\0/g, ' ').trim();
 
       const isChromium = /chromium|chrome/i.test(command);
       const usesProfile =
@@ -92,7 +92,7 @@ function recoverStaleChromiumLocks(profileDir) {
     };
   }
 
-  const ownerMatch = socketTarget.match(/^(.+)-(\\d+)$/);
+  const ownerMatch = socketTarget.match(/^(.+)-(\d+)$/);
   if (!ownerMatch) {
     return { recovered: false, reason: 'unrecognized-socket-owner' };
   }
@@ -109,7 +109,7 @@ function recoverStaleChromiumLocks(profileDir) {
     ownerCommand = fs.readFileSync(
       path.join('/proc', ownerPid, 'cmdline'),
       'utf8'
-    ).replace(/\\0/g, ' ').trim();
+    ).replace(/\0/g, ' ').trim();
   } catch {
     // The original PID may no longer exist.
   }
@@ -271,8 +271,7 @@ function createWhatsAppClient(options = {}) {
     }
   }
 
-  // Never delete Chromium Singleton* files automatically: a live Chromium
-  // process may own them, and removing active locks can corrupt the profile.
+  // Only verified stale symlinks are eligible for recovery; active and foreign-host locks remain untouched.
 
   const client = new Client({
     authTimeoutMs: 120000,
