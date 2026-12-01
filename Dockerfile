@@ -6,6 +6,8 @@ ENV NEXABOT_AUTH_DIR=/data/.nexabot-auth
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     chromium \
+    xvfb \
+    xauth \
     ca-certificates \
     fonts-liberation \
     libasound2 \
@@ -50,4 +52,6 @@ RUN mkdir -p /data/.nexabot-auth
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+# Provide a virtual X display as a fallback for Chromium builds that still
+# attempt to connect to X11 even when Puppeteer requests headless mode.
+CMD ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24 -nolisten tcp", "npm", "start"]
