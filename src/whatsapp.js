@@ -3,6 +3,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { Client, LocalAuth } = require('whatsapp-web.js');
 const puppeteer = require('puppeteer');
 const { execFileSync, execSync } = require('node:child_process');
@@ -34,6 +35,118 @@ function parseChromiumLockOwnerPid(target) {
 
   const match = target.match(/-(\d+)$/);
   return match ? match[1] : null;
+}
+
+// Find browser processes that are actually using this exact profile.
+function findChromiumProcessesUsingProfile(profileDir) {
+  const expectedProfile = path.resolve(profileDir);
+  let entries;
+
+  try {
+    entries = fs.readdirSync('/proc');
+  } catch (error) {
+    console.error('[Diagnostics] Unable to inspect /proc safely:', error.message);
+    return null;
+  }
+
+  const matches = [];
+
+  for (const pid of entries.filter(name => /^\d+$/.test(name))) {
+    try {
+      const command = fs.readFileSync(
+        path.join('/proc', pid, 'cmdline'),
+        'utf8'
+      ).replace(/\0/g, ' ').trim();
+
+      const isChromium = /chromium|chrome/i.test(command);
+      const usesProfile =
+        command.includes(`--user-data-dir=${expectedProfile}`) ||
+        command.includes(`--user-data-dir ${expectedProfile}`);
+
+      if (isChromium && usesProfile) {
+        matches.push({ pid, command: command.slice(0, 300) });
+      }
+    } catch {
+      // A process may exit while /proc is being inspected.
+    }
+  }
+
+  return matches;
+}
+
+// Remove only stale Chromium singleton symlinks. WhatsApp auth data is untouched.
+function recoverStaleChromiumLocks(profileDir) {
+  const socketPath = path.join(profileDir, 'SingletonSocket');
+  let socketTarget;
+
+  try {
+    const socketStat = fs.lstatSync(socketPath);
+    if (!socketStat.isSymbolicLink()) {
+      return { recovered: false, reason: 'socket-not-symlink' };
+    }
+    socketTarget = fs.readlinkSync(socketPath);
+  } catch (error) {
+    return {
+      recovered: false,
+      reason: error.code === 'ENOENT' ? 'socket-not-found' : 'socket-inspection-failed'
+    };
+  }
+
+  const ownerMatch = socketTarget.match(/^(.+)-(\d+)$/);
+  if (!ownerMatch) {
+    return { recovered: false, reason: 'unrecognized-socket-owner' };
+  }
+
+  const [, ownerHost, ownerPid] = ownerMatch;
+
+  // A different host may still own a profile on a shared persistent volume.
+  if (ownerHost !== os.hostname()) {
+    return { recovered: false, reason: 'owner-host-is-different' };
+  }
+
+  let ownerCommand = null;
+  try {
+    ownerCommand = fs.readFileSync(
+      path.join('/proc', ownerPid, 'cmdline'),
+      'utf8'
+    ).replace(/\0/g, ' ').trim();
+  } catch {
+    // The original PID may no longer exist.
+  }
+
+  const activeProcesses = findChromiumProcessesUsingProfile(profileDir);
+  if (activeProcesses === null) {
+    return { recovered: false, reason: 'process-inspection-unavailable' };
+  }
+
+  if (activeProcesses.length > 0) {
+    console.log('[Diagnostics] Preserving Chromium locks; profile is active:', activeProcesses);
+    return { recovered: false, reason: 'chromium-still-uses-profile' };
+  }
+
+  console.log('[Diagnostics] Stale Chromium lock owner:', {
+    ownerHost,
+    ownerPid,
+    ownerCommand: ownerCommand || 'process-not-found'
+  });
+
+  const removed = [];
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    const lockPath = path.join(profileDir, name);
+    try {
+      const details = fs.lstatSync(lockPath);
+      if (!details.isSymbolicLink()) continue;
+      fs.unlinkSync(lockPath);
+      removed.push(name);
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.error(`[Diagnostics] Could not remove stale ${name} symlink:`, error.message);
+      }
+    }
+  }
+
+  console.log('[Diagnostics] Removed stale Chromium singleton symlinks:', removed);
+  return { recovered: removed.length > 0, removed, ownerPid, ownerCommand };
 }
 
 // Inspect Chromium processes. Called after initialization fails.
@@ -105,6 +218,9 @@ function createWhatsAppClient(options = {}) {
   console.log('[Diagnostics] Client ID:', clientId);
   console.log('[Diagnostics] Expected Chromium profile:', profileDir);
 
+  const recovery = recoverStaleChromiumLocks(profileDir);
+  console.log('[Diagnostics] Chromium stale-lock recovery:', recovery);
+
   for (const file of lockFiles) {
     const lockPath = path.join(profileDir, file);
 
@@ -155,8 +271,7 @@ function createWhatsAppClient(options = {}) {
     }
   }
 
-  // Never delete Chromium Singleton* files automatically: a live Chromium
-  // process may own them, and removing active locks can corrupt the profile.
+  // Only verified stale symlinks are eligible for recovery; active and foreign-host locks remain untouched.
 
   const client = new Client({
     authTimeoutMs: 120000,
@@ -514,5 +629,6 @@ module.exports = {
   registerMessageHandler,
   startWhatsApp,
   requestPairingCode,
-  parseChromiumLockOwnerPid
+  parseChromiumLockOwnerPid,
+  recoverStaleChromiumLocks
 };

@@ -1,0 +1,86 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { mkdtemp, rm } = require('node:fs/promises');
+const { recoverStaleChromiumLocks } = require('../src/whatsapp');
+
+async function makeProfile(t, socketOwner) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'nexabot-lock-test-'));
+  const profileDir = path.join(root, 'profile');
+  fs.mkdirSync(profileDir);
+
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    fs.symlinkSync(socketOwner, path.join(profileDir, name));
+  }
+
+  t.after(async () => rm(root, { recursive: true, force: true }));
+  return profileDir;
+}
+
+test('recovers stale same-host locks when the PID now belongs to the Node service', async t => {
+  const profileDir = await makeProfile(t, `${os.hostname()}-${process.pid}`);
+
+  const result = recoverStaleChromiumLocks(profileDir);
+
+  assert.equal(result.recovered, true);
+  assert.deepEqual(result.removed.sort(), [
+    'SingletonCookie',
+    'SingletonLock',
+    'SingletonSocket'
+  ]);
+
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    assert.equal(fs.existsSync(path.join(profileDir, name)), false);
+  }
+});
+
+test('preserves locks when another host owns the profile', async t => {
+  const profileDir = await makeProfile(t, `foreign-${os.hostname()}-12345`);
+
+  const result = recoverStaleChromiumLocks(profileDir);
+
+  assert.equal(result.recovered, false);
+  assert.equal(result.reason, 'owner-host-is-different');
+
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    assert.equal(fs.lstatSync(path.join(profileDir, name)).isSymbolicLink(), true);
+  }
+});
+
+test('preserves locks while a Chromium process uses the exact profile', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'nexabot-active-lock-test-'));
+  const profileDir = path.join(root, 'profile');
+  fs.mkdirSync(profileDir);
+
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(profileDir, name));
+  }
+
+  const child = spawn(process.execPath, [
+    '-e',
+    'setInterval(() => {}, 1000)',
+    'chromium',
+    `--user-data-dir=${profileDir}`
+  ], { stdio: 'ignore' });
+
+  t.after(async () => {
+    child.kill('SIGTERM');
+    await rm(root, { recursive: true, force: true });
+  });
+
+  await new Promise(resolve => setTimeout(resolve, 100));
+
+  const result = recoverStaleChromiumLocks(profileDir);
+
+  assert.equal(result.recovered, false);
+  assert.equal(result.reason, 'chromium-still-uses-profile');
+
+  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+    assert.equal(fs.lstatSync(path.join(profileDir, name)).isSymbolicLink(), true);
+  }
+});
