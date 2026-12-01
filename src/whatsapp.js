@@ -94,7 +94,7 @@ function recoverStaleChromiumLocks(profileDir) {
     };
   }
 
-  const ownerMatch = lockTarget.match(/^(.+)-(\\d+)$/);
+  const ownerMatch = lockTarget.match(/^(.+)-(\d+)$/);
   if (!ownerMatch) {
     return { recovered: false, reason: 'unrecognized-lock-owner' };
   }
