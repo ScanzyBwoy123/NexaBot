@@ -184,11 +184,17 @@
 
     try {
       // An anonymous Supabase identity replaces the visible email/password login.
-      const { data, error } = await supabaseClient.auth.signInAnonymously();
-      if (error) throw new Error(
-        'Public pairing is not enabled yet. Please contact the NexaBot administrator.'
-      );
-      accessToken = data.session?.access_token;
+      const current = await supabaseClient.auth.getSession();
+      if (current.error) throw current.error;
+      let session = current.data.session;
+      if (!session) {
+        const { data, error } = await supabaseClient.auth.signInAnonymously();
+        if (error) throw new Error(
+          'Public pairing is not enabled yet. Please contact the NexaBot administrator.'
+        );
+        session = data.session;
+      }
+      accessToken = session?.access_token;
       if (!accessToken) throw new Error('Could not create a secure pairing session.');
 
       showNotice('Creating your NexaBot account...');
@@ -211,6 +217,6 @@
       pairingButton.disabled = false;
     }
   });
-</script>>
+</script>
 </body>
 </html>
