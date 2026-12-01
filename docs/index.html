@@ -212,8 +212,8 @@
         if (!statusResponse.ok || !statusResult.success) {
           throw new Error(statusResult.error || 'Could not check your existing NexaBot account.');
         }
-        const enteredDigits = phoneNumber.replace(/\\D/g, '');
-        const savedDigits = String(statusResult.phoneNumber || '').replace(/\\D/g, '');
+        const enteredDigits = phoneNumber.replace(/\D/g, '');
+        const savedDigits = String(statusResult.phoneNumber || '').replace(/\D/g, '');
         if (!savedDigits || enteredDigits !== savedDigits) {
           throw new Error('This browser session is already registered to a different WhatsApp number. Use a fresh private browser session to register another number.');
         }
