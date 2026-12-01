@@ -164,7 +164,13 @@ function createRequestHandler(options = {}) {
     return;
   }
 
-  if (!options.sessionManager || !options.commandEngine) {
+  if (
+    !options.sessionManager ||
+    (
+      typeof options.createCommandEngine !== 'function' &&
+      !options.commandEngine
+    )
+  ) {
     sendJson(503, {
       success: false,
       error: 'Session service is unavailable.'
@@ -208,10 +214,17 @@ function createRequestHandler(options = {}) {
     return;
   }
 
+  // Each account gets an isolated command engine. Its stored WhatsApp
+  // number is the deployer for this session; global developers are supplied
+  // by the factory configured at server startup.
+  const commandEngine = typeof options.createCommandEngine === 'function'
+    ? options.createCommandEngine({ account })
+    : options.commandEngine;
+
   const startPromise = options.sessionManager.startSession({
     accountId: account.id,
     phoneNumber: account.phoneNumber,
-    commandEngine: options.commandEngine
+    commandEngine
   });
 
   // WhatsApp/Chromium initialization can take a long time. Keep the HTTP
@@ -554,10 +567,23 @@ function startServer(options = {}) {
 );
   const config = validateConfiguration(options);
 
+  // Keep a registry instance for startup diagnostics. Live sessions receive
+  // their own command engine through createCommandEngine below.
   const bot = createNexaBot({
     developerIds: config.developerIds,
     deployerId: config.deployerId
   });
+
+  const createCommandEngine = ({ account } = {}) => {
+    if (!account || typeof account.phoneNumber !== 'string' || !account.phoneNumber) {
+      throw new Error('A registered account phone number is required.');
+    }
+
+    return createNexaBot({
+      developerIds: config.developerIds,
+      deployerId: account.phoneNumber
+    });
+  };
 
 const sessionManager = createSessionManager({
   startWhatsApp: options.startWhatsApp || startWhatsApp,
@@ -567,7 +593,7 @@ const sessionManager = createSessionManager({
 const server = http.createServer(createRequestHandler({
   sessionManager,
   supabase,
-  commandEngine: bot
+  createCommandEngine
 }));
 
     server.on('error', error => {
