@@ -75,6 +75,14 @@ function findChromiumProcessesUsingProfile(profileDir) {
 }
 
 // Remove only stale Chromium singleton symlinks. WhatsApp auth data is untouched.
+function isChromiumProcessCommand(command) {
+  if (typeof command !== 'string' || !command.trim()) return false;
+  // Match the executable itself, not incidental text in a Node script path
+  // such as "chromium-lock-recovery.test.js".
+  const executable = command.trim().split(/\\s+/)[0].replace(/^['"]|['"]$/g, '');
+  return /^(?:chrome|chromium|chrome-headless-shell)(?:\.exe)?$/i.test(path.basename(executable));
+}
+
 function recoverStaleChromiumLocks(profileDir) {
   // Chromium records the hostname-PID owner in SingletonLock.
   // SingletonSocket points to a temporary Unix socket path, not a process.
@@ -125,7 +133,7 @@ function recoverStaleChromiumLocks(profileDir) {
   // contain the previous container hostname. Recover it only after /proc
   // confirms no local Chromium process uses this exact profile and the PID
   // currently visible in this container is not a Chromium process.
-  if (ownerHost !== os.hostname() && /chromium|chrome/i.test(ownerCommand || '')) {
+  if (ownerHost !== os.hostname() && isChromiumProcessCommand(ownerCommand)) {
     return { recovered: false, reason: 'foreign-owner-pid-matches-chromium' };
   }
 
