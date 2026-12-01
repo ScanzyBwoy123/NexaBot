@@ -10,6 +10,37 @@ const { execFileSync, execSync } = require('node:child_process');
 
 const { createIdentityResolver } = require('./core/identityResolver');
 
+// Report the exact Puppeteer packages resolved in the deployed container.
+function readInstalledPackageVersion(packageName) {
+  try {
+    let currentPath = require.resolve(packageName, { paths: [__dirname] });
+    currentPath = path.dirname(currentPath);
+
+    while (true) {
+      const manifestPath = path.join(currentPath, 'package.json');
+      try {
+        const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+        if (manifest.name === packageName) return manifest.version;
+      } catch {
+        // Continue walking up until the package root is found.
+      }
+
+      const parentPath = path.dirname(currentPath);
+      if (parentPath === currentPath) return 'not-found';
+      currentPath = parentPath;
+    }
+  } catch (error) {
+    return `unavailable: ${error.code || error.message}`;
+  }
+}
+
+console.log('[Diagnostics] Puppeteer runtime configuration:', {
+  puppeteerVersion: readInstalledPackageVersion('puppeteer'),
+  puppeteerCoreVersion: readInstalledPackageVersion('puppeteer-core'),
+  protocolTimeoutMs: 180000,
+  protocolTimeoutSource: 'Puppeteer default; no override configured in NexaBot'
+});
+
 // Check the installed Chromium version.
 try {
   console.log(
