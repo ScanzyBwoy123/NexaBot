@@ -2461,8 +2461,18 @@ test('session start rejects unauthenticated requests', async () => {
 test('session start creates a session for the authenticated account', async () => {
   const { Readable } = require('node:stream');
 
-  const commandEngine = {};
   let startedOptions;
+  let factoryAccount;
+  const commandEngine = {
+    handle: async () => {},
+    authorizer: {
+      authorize: senderId => ({
+        allowed: senderId === '233241234567',
+        isDeveloper: false,
+        isDeployer: senderId === '233241234567'
+      })
+    }
+  };
 
   const supabase = {
     auth: {
@@ -2507,7 +2517,10 @@ test('session start creates a session for the authenticated account', async () =
   const handler = createRequestHandler({
     supabase,
     sessionManager,
-    commandEngine
+    createCommandEngine: ({ account }) => {
+      factoryAccount = account;
+      return commandEngine;
+    }
   });
 
   const req = Readable.from(['{}']);
@@ -2542,7 +2555,17 @@ test('session start creates a session for the authenticated account', async () =
   assert.equal(result.session.status, 'starting');
   assert.equal(startedOptions.accountId, 'account-uuid-1');
   assert.equal(startedOptions.phoneNumber, '233241234567');
+  assert.equal(factoryAccount.id, 'account-uuid-1');
+  assert.equal(factoryAccount.phoneNumber, '233241234567');
   assert.equal(startedOptions.commandEngine, commandEngine);
+  assert.equal(
+    startedOptions.commandEngine.authorizer.authorize('233241234567').isDeployer,
+    true
+  );
+  assert.equal(
+    startedOptions.commandEngine.authorizer.authorize('233240000999').allowed,
+    false
+  );
 });
 test('session start cannot create a session for another user account', async () => {
   const { Readable } = require('node:stream');
