@@ -197,10 +197,29 @@
       accessToken = session?.access_token;
       if (!accessToken) throw new Error('Could not create a secure pairing session.');
 
-      showNotice('Creating your NexaBot account...');
-      await apiRequest('/accounts/register', accessToken, { phoneNumber });
+      // Reuse an account created by an earlier attempt. This makes retries
+      // safe if Chromium startup or pairing-code generation previously failed.
+      const statusResponse = await fetch(`${NEXABOT_API}/session/status`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
 
-      showNotice('Account created. Starting your WhatsApp session...');
+      if (statusResponse.status === 404) {
+        showNotice('Creating your NexaBot account...');
+        await apiRequest('/accounts/register', accessToken, { phoneNumber });
+      } else {
+        const statusResult = await statusResponse.json();
+        if (!statusResponse.ok || !statusResult.success) {
+          throw new Error(statusResult.error || 'Could not check your existing NexaBot account.');
+        }
+        const enteredDigits = phoneNumber.replace(/\D/g, '');
+        const savedDigits = String(statusResult.phoneNumber || '').replace(/\D/g, '');
+        if (!savedDigits || enteredDigits !== savedDigits) {
+          throw new Error('This browser session is already registered to a different WhatsApp number. Use a fresh private browser session to register another number.');
+        }
+      }
+
+      showNotice('Starting your WhatsApp session...');
       await apiRequest('/session/start', accessToken);
       await waitForPairingReady(accessToken);
 
