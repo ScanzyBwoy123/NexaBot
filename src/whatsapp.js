@@ -79,7 +79,7 @@ function isChromiumProcessCommand(command) {
   if (typeof command !== 'string' || !command.trim()) return false;
   // Match the executable itself, not incidental text in a Node script path
   // such as "chromium-lock-recovery.test.js".
-  const executable = command.trim().split(/\\s+/)[0].replace(/^['"]|['"]$/g, '');
+  const executable = command.trim().split(/\s+/)[0].replace(/^['"]|['"]$/g, '');
   return /^(?:chrome|chromium|chrome-headless-shell)(?:\.exe)?$/i.test(path.basename(executable));
 }
 
