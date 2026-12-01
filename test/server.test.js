@@ -2461,18 +2461,10 @@ test('session start rejects unauthenticated requests', async () => {
 test('session start creates a session for the authenticated account', async () => {
   const { Readable } = require('node:stream');
 
+  const { createNexaBot } = require('../src/index');
   let startedOptions;
   let factoryAccount;
-  const commandEngine = {
-    handle: async () => {},
-    authorizer: {
-      authorize: senderId => ({
-        allowed: senderId === '233241234567',
-        isDeveloper: false,
-        isDeployer: senderId === '233241234567'
-      })
-    }
-  };
+  let commandEngine;
 
   const supabase = {
     auth: {
@@ -2519,6 +2511,15 @@ test('session start creates a session for the authenticated account', async () =
     sessionManager,
     createCommandEngine: ({ account }) => {
       factoryAccount = account;
+      commandEngine = createNexaBot({
+        developerIds: ['233200000001'],
+        deployerId: account.phoneNumber
+      });
+      commandEngine.register({
+        name: 'devtest',
+        permission: 'developer',
+        execute: async () => 'Developer access granted'
+      });
       return commandEngine;
     }
   });
@@ -2558,14 +2559,25 @@ test('session start creates a session for the authenticated account', async () =
   assert.equal(factoryAccount.id, 'account-uuid-1');
   assert.equal(factoryAccount.phoneNumber, '233241234567');
   assert.equal(startedOptions.commandEngine, commandEngine);
-  assert.equal(
-    startedOptions.commandEngine.authorizer.authorize('233241234567').isDeployer,
-    true
-  );
-  assert.equal(
-    startedOptions.commandEngine.authorizer.authorize('233240000999').allowed,
-    false
-  );
+  const accountDeployerAccess =
+    startedOptions.commandEngine.authorizer.authorize('233241234567');
+  const otherAccountAccess =
+    startedOptions.commandEngine.authorizer.authorize('233240000999');
+  const developerAccess =
+    startedOptions.commandEngine.authorizer.authorize('233200000001');
+
+  assert.equal(accountDeployerAccess.role, 'deployer');
+  assert.equal(accountDeployerAccess.allowed, true);
+  assert.equal(otherAccountAccess.role, 'unauthorized');
+  assert.equal(otherAccountAccess.allowed, false);
+  assert.equal(developerAccess.role, 'developer');
+  assert.equal(developerAccess.allowed, true);
+
+  const developerOnlyResult = await startedOptions.commandEngine.handle({
+    text: '.devtest',
+    senderId: '233241234567'
+  });
+  assert.equal(developerOnlyResult.code, 'DEVELOPER_ONLY');
 });
 test('session start cannot create a session for another user account', async () => {
   const { Readable } = require('node:stream');
