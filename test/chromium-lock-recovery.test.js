@@ -39,17 +39,19 @@ test('recovers stale same-host locks when the PID now belongs to the Node servic
   }
 });
 
-test('preserves locks when another host owns the profile', async t => {
-  const profileDir = await makeProfile(t, `foreign-${os.hostname()}-12345`);
+test('recovers a stale lock from a previous container when no Chromium uses the profile', async t => {
+  // Simulate a persisted lock from an old container whose PID has been reused
+  // by the current Node test process.
+  const profileDir = await makeProfile(t, `previous-container-${process.pid}`);
 
   const result = recoverStaleChromiumLocks(profileDir);
 
-  assert.equal(result.recovered, false);
-  assert.equal(result.reason, 'owner-host-is-different');
-
-  for (const name of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
-    assert.equal(fs.lstatSync(path.join(profileDir, name)).isSymbolicLink(), true);
-  }
+  assert.equal(result.recovered, true);
+  assert.deepEqual(result.removed.sort(), [
+    'SingletonCookie',
+    'SingletonLock',
+    'SingletonSocket'
+  ]);
 });
 
 test('preserves locks while a Chromium process uses the exact profile', async t => {
@@ -57,7 +59,7 @@ test('preserves locks while a Chromium process uses the exact profile', async t 
   const profileDir = path.join(root, 'profile');
   fs.mkdirSync(profileDir);
 
-  fs.symlinkSync(`${os.hostname()}-${process.pid}`, path.join(profileDir, 'SingletonLock'));
+  fs.symlinkSync(`previous-container-${process.pid}`, path.join(profileDir, 'SingletonLock'));
   fs.symlinkSync(path.join(os.tmpdir(), 'org.chromium.test', 'SingletonSocket'), path.join(profileDir, 'SingletonSocket'));
   fs.symlinkSync('1234567890', path.join(profileDir, 'SingletonCookie'));
 
