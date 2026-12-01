@@ -524,6 +524,57 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   return client;
 }
 
+// Observe the Puppeteer page while whatsapp-web.js performs its own injection/auth wait.
+// This is diagnostic-only: it never navigates, reloads, changes auth state, or edits the profile.
+function monitorWhatsAppStartupPage(client) {
+  let page = null;
+  let attached = false;
+  let stopped = false;
+  const safeRequestPath = requestUrl => {
+    try { const parsed = new URL(requestUrl); return `${parsed.origin}${parsed.pathname}`; }
+    catch { return '[unparseable URL]'; }
+  };
+  const attach = candidate => {
+    if (!candidate || attached || stopped) return;
+    page = candidate;
+    attached = true;
+    console.log('[Diagnostics] WhatsApp page created:', { url: page.url() });
+    page.on('pageerror', error => console.error('[Diagnostics] WhatsApp page JavaScript error:', error?.message || String(error)));
+    page.on('requestfailed', request => console.warn('[Diagnostics] WhatsApp request failed:', {
+      url: safeRequestPath(request.url()), error: request.failure()?.errorText || 'unknown'
+    }));
+    page.on('response', response => {
+      if (response.status() >= 400) console.warn('[Diagnostics] WhatsApp HTTP response error:', {
+        status: response.status(), url: safeRequestPath(response.url())
+      });
+    });
+  };
+  const poll = setInterval(() => {
+    try { attach(client.pupPage); }
+    catch (error) { console.warn('[Diagnostics] Could not inspect WhatsApp page handle:', error.message); }
+  }, 500);
+  poll.unref?.();
+  return {
+    async snapshot(reason) {
+      try {
+        attach(client.pupPage);
+        if (!page || page.isClosed()) {
+          console.warn('[Diagnostics] WhatsApp startup page snapshot:', { reason, pageAvailable: Boolean(page), pageClosed: page ? page.isClosed() : null });
+          return;
+        }
+        const details = await page.evaluate(() => ({
+          url: location.href, title: document.title, userAgent: navigator.userAgent,
+          whatsappDebugVersion: window.Debug?.VERSION ?? null, documentReadyState: document.readyState
+        }));
+        console.warn('[Diagnostics] WhatsApp startup page snapshot:', { reason, ...details });
+      } catch (error) {
+        console.warn('[Diagnostics] WhatsApp startup page snapshot failed:', { reason, error: error.message });
+      }
+    },
+    stop() { stopped = true; clearInterval(poll); }
+  };
+}
+
 async function startWhatsApp(options = {}) {
   const commandEngine = options.commandEngine;
 
@@ -562,12 +613,16 @@ async function startWhatsApp(options = {}) {
   });
 
   console.log('[WhatsApp] Starting client.initialize()');
+  const startupDiagnostics = monitorWhatsAppStartupPage(client);
 
   try {
     await client.initialize();
+    startupDiagnostics.stop();
 
     console.log('[WhatsApp] client.initialize() completed');
   } catch (error) {
+    await startupDiagnostics.snapshot('client.initialize() failed before cleanup');
+    startupDiagnostics.stop();
     console.log(
       '[Diagnostics] Profile directory exists:',
       fs.existsSync(profileDir)
