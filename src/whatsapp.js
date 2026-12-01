@@ -101,11 +101,6 @@ function recoverStaleChromiumLocks(profileDir) {
 
   const [, ownerHost, ownerPid] = ownerMatch;
 
-  // A different host may still own a profile on a shared persistent volume.
-  if (ownerHost !== os.hostname()) {
-    return { recovered: false, reason: 'owner-host-is-different' };
-  }
-
   let ownerCommand = null;
   try {
     ownerCommand = fs.readFileSync(
@@ -124,6 +119,14 @@ function recoverStaleChromiumLocks(profileDir) {
   if (activeProcesses.length > 0) {
     console.log('[Diagnostics] Preserving Chromium locks; profile is active:', activeProcesses);
     return { recovered: false, reason: 'chromium-still-uses-profile' };
+  }
+
+  // Persistent volumes survive container replacement, so SingletonLock may
+  // contain the previous container hostname. Recover it only after /proc
+  // confirms no local Chromium process uses this exact profile and the PID
+  // currently visible in this container is not a Chromium process.
+  if (ownerHost !== os.hostname() && /chromium|chrome/i.test(ownerCommand || '')) {
+    return { recovered: false, reason: 'foreign-owner-pid-matches-chromium' };
   }
 
   console.log('[Diagnostics] Stale Chromium lock owner:', {
