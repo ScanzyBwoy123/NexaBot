@@ -221,14 +221,6 @@ function createRequestHandler(options = {}) {
     ? options.createCommandEngine({ account })
     : options.commandEngine;
 
-  if (!commandEngine || typeof commandEngine.handle !== 'function') {
-    sendJson(503, {
-      success: false,
-      error: 'Session command service is unavailable.'
-    });
-    return;
-  }
-
   const startPromise = options.sessionManager.startSession({
     accountId: account.id,
     phoneNumber: account.phoneNumber,
