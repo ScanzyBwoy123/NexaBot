@@ -76,25 +76,27 @@ function findChromiumProcessesUsingProfile(profileDir) {
 
 // Remove only stale Chromium singleton symlinks. WhatsApp auth data is untouched.
 function recoverStaleChromiumLocks(profileDir) {
-  const socketPath = path.join(profileDir, 'SingletonSocket');
-  let socketTarget;
+  // Chromium records the hostname-PID owner in SingletonLock.
+  // SingletonSocket points to a temporary Unix socket path, not a process.
+  const lockPath = path.join(profileDir, 'SingletonLock');
+  let lockTarget;
 
   try {
-    const socketStat = fs.lstatSync(socketPath);
-    if (!socketStat.isSymbolicLink()) {
-      return { recovered: false, reason: 'socket-not-symlink' };
+    const lockStat = fs.lstatSync(lockPath);
+    if (!lockStat.isSymbolicLink()) {
+      return { recovered: false, reason: 'lock-not-symlink' };
     }
-    socketTarget = fs.readlinkSync(socketPath);
+    lockTarget = fs.readlinkSync(lockPath);
   } catch (error) {
     return {
       recovered: false,
-      reason: error.code === 'ENOENT' ? 'socket-not-found' : 'socket-inspection-failed'
+      reason: error.code === 'ENOENT' ? 'lock-not-found' : 'lock-inspection-failed'
     };
   }
 
-  const ownerMatch = socketTarget.match(/^(.+)-(\d+)$/);
+  const ownerMatch = lockTarget.match(/^(.+)-(\\d+)$/);
   if (!ownerMatch) {
-    return { recovered: false, reason: 'unrecognized-socket-owner' };
+    return { recovered: false, reason: 'unrecognized-lock-owner' };
   }
 
   const [, ownerHost, ownerPid] = ownerMatch;
