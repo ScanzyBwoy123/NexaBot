@@ -296,14 +296,16 @@ async function startWhatsApp(options = {}) {
   const client = {
     get user() { return activeSocket?.user || null; },
     get authState() { return activeAuthState?.state || null; },
-    requestPairingCode(phoneNumber) {
+    async requestPairingCode(phoneNumber) {
       if (!activeSocket || typeof activeSocket.requestPairingCode !== 'function') {
         throw new Error('WhatsApp connection is not initialized yet.');
       }
       if (activeAuthState?.state?.creds?.registered) {
         throw new Error('This WhatsApp account is already registered.');
       }
-      return activeSocket.requestPairingCode(phoneNumber);
+      const code = await activeSocket.requestPairingCode(phoneNumber);
+      options.onCode?.(code);
+      return code;
     },
     async destroy() {
       stopped = true;
@@ -324,7 +326,12 @@ async function startWhatsApp(options = {}) {
     activeAuthState = socket.nexabotAuth;
 
     socket.ev.on('creds.update', credentials => {
-      void socket.nexabotAuth.saveCreds();
+      void socket.nexabotAuth.saveCreds().catch(error => {
+        console.error('[WhatsApp] Could not persist Baileys credentials:', {
+          clientId,
+          message: error?.message
+        });
+      });
       if (credentials?.registered) options.onAuthenticated?.();
     });
 
@@ -335,13 +342,13 @@ async function startWhatsApp(options = {}) {
       if (update.connection === 'open') reconnectAttempts = 0;
       if (update.connection !== 'close' || stopped) return;
       const statusCode = update.lastDisconnect?.error?.output?.statusCode;
-      if (statusCode === DisconnectReason.loggedOut) {
-        options.onAuthFailure?.('WhatsApp session logged out.');
-        return;
-      }
       if (activeSocket === socket) {
         activeSocket = null;
         activeAuthState = null;
+      }
+      if (statusCode === DisconnectReason.loggedOut) {
+        options.onAuthFailure?.('WhatsApp session logged out.');
+        return;
       }
       scheduleReconnect();
     });
