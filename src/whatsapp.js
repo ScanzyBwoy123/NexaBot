@@ -386,7 +386,14 @@ async function startWhatsApp(options = {}) {
     reconnectTimer.unref?.();
   }
 
-  await connect();
+  try {
+    await connect();
+  } catch (error) {
+    if (typeof options.onError === 'function') {
+      try { options.onError(error); } catch {}
+    }
+    throw error;
+  }
   console.log('[WhatsApp] Baileys socket initialized:', {
     clientId,
     authDirectory: path.join(authDir, 'baileys')
