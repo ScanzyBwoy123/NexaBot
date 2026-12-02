@@ -1255,6 +1255,7 @@ test('startWhatsApp rejects an invalid command engine before opening a socket', 
 test('startWhatsApp reports initial Baileys setup failures and rethrows them', async () => {
   const originalLoad = Module._load;
   const modulePath = require.resolve('../src/whatsapp');
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-failure-test-' + process.pid);
   const failure = new Error('Baileys auth store unavailable');
   let reported;
   delete require.cache[modulePath];
@@ -1282,6 +1283,7 @@ test('startWhatsApp reports initial Baileys setup failures and rethrows them', a
   try {
     await assert.rejects(
       whatsapp.startWhatsApp({
+        authDir: authRoot,
         commandEngine: createMockCommandEngine(async () => {}),
         onError: error => { reported = error; }
       }),
