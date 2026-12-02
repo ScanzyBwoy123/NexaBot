@@ -284,7 +284,9 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        const session = options.sessionManager?.getSession(account.id);
+        const session = typeof options.sessionManager?.getSession === 'function'
+          ? options.sessionManager.getSession(account.id)
+          : null;
         const pairingReady = Boolean(session?.pairingReady);
 
         sendJson(200, {
@@ -479,7 +481,9 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        const session = options.sessionManager?.getSession(account.id);
+        const session = typeof options.sessionManager?.getSession === 'function'
+          ? options.sessionManager.getSession(account.id)
+          : null;
         const client = options.sessionManager?.getClient(account.id);
 
         if (!client || session?.pairingReady === false) {
