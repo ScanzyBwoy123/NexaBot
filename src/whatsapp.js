@@ -9,6 +9,7 @@ const {
   Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
+const { createIdentityResolver } = require('./core/identityResolver');
 
 function normalizeBaileysIdentity(value) {
   if (typeof value !== 'string') return value;
@@ -123,6 +124,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     throw new Error('Invalid command engine.');
   }
 
+  const identityResolver = typeof client.getContactLidAndPhone === 'function'
+    ? createIdentityResolver(client)
+    : null;
   const suppressedMessageIds = new Set();
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
@@ -164,8 +168,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       : (message.author || message.from);
     if (!rawSenderId) return;
 
-    const senderId = normalizeBaileysIdentity(rawSenderId);
+    let senderId = normalizeBaileysIdentity(rawSenderId);
     try {
+      if (typeof rawSenderId === 'string' && rawSenderId.toLowerCase().endsWith('@lid') && identityResolver) {
+        const resolved = await identityResolver.resolve(rawSenderId);
+        if (resolved) senderId = normalizeBaileysIdentity(resolved.pn);
+      }
       const access = commandEngine.authorizer?.authorize(senderId);
       if (!access || !access.allowed) return;
 
