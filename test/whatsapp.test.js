@@ -1188,10 +1188,10 @@ function loadWhatsAppWithBaileysMock(options = {}) {
       sockets.push(socket);
       return socket;
     },
-    fetchLatestBaileysVersion: options.fetchLatestBaileysVersion || async () => ({
+    fetchLatestBaileysVersion: options.fetchLatestBaileysVersion || (async () => ({
       version: [2, 3000, 1043857760],
       isLatest: true
-    }),
+    })),
     useMultiFileAuthState: async directory => {
       authDirectories.push(directory);
       if (typeof options.loadAuthState === 'function') {
