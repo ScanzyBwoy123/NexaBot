@@ -111,6 +111,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
     );
     assert.equal(capturedOptions.logger.level, 'debug');
     assert.deepEqual(capturedOptions.version, [2, 3000, 1043857760]);
+    assert.deepEqual(capturedOptions.browser, ['Ubuntu', 'Chrome', '20.0.04']);
     assert.equal(capturedOptions.printQRInTerminal, false);
     assert.equal(capturedOptions.markOnlineOnConnect, false);
     assert.equal(capturedOptions.syncFullHistory, false);
