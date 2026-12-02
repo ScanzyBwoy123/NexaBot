@@ -118,6 +118,13 @@ test('prevents duplicate account registration', async () => {
     select() {
       return this;
     },
+    eq() {
+      return this;
+    },
+    maybeSingle: async () => ({
+      data: null,
+      error: null
+    }),
     single: async () => ({
       data: null,
       error: { code: '23505' }
