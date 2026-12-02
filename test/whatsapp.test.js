@@ -1114,1124 +1114,184 @@ test('NexaBot does not suppress a genuine message matching a pending bot reply',
     'genuine-message'
   ]);
 });
-test('startWhatsApp initializes the client and registers handlers', async () => {
+
+function loadWhatsAppWithBaileysMock(options = {}) {
+  const originalLoad = Module._load;
+  const modulePath = require.resolve('../src/whatsapp');
   const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  let initialized = false;
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      initialized = true;
-    }
-  }
-
-  class MockLocalAuth {
-    constructor(options) {
-      this.options = options;
-    }
-  }
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    }
-  });
-
-  assert.ok(client instanceof MockClient);
-  assert.equal(initialized, true);
-  assert.equal(client.listenerCount('qr'), 1);
-  assert.equal(client.listenerCount('ready'), 1);
-  assert.equal(client.listenerCount('message'), 1);
-});
-test('startWhatsApp reports initialization errors and rethrows them', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  const startupError = new Error('WhatsApp initialization failed');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw startupError;
-    }
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  let reportedError;
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      },
-      onError: error => {
-        reportedError = error;
-      }
-    }),
-    error => error === startupError
-  );
-
-  assert.equal(reportedError, startupError);
-});
-test('startWhatsApp preserves startup errors when onError throws', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  const startupError = new Error('WhatsApp initialization failed');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw startupError;
-    }
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      },
-      onError: () => {
-        throw new Error('Error callback failed');
-      }
-    }),
-    error => error === startupError
-  );
-});
-test('startWhatsApp rejects an invalid command engine', async () => {
-  const Module = require('node:module');
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  let clientCreated = false;
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: class {
-          constructor() {
-            clientCreated = true;
-          }
+  const sockets = [];
+  const authDirectories = [];
+  let saveCredsCount = 0;
+  const authState = options.authState || { creds: { registered: false }, keys: {} };
+  const baileys = {
+    default: socketOptions => {
+      const socket = {
+        ev: new EventEmitter(),
+        user: { id: '233241234567:2@s.whatsapp.net' },
+        requestPairingCode: async number => {
+          socket.requestedPhone = number;
+          return '12345678';
         },
-        LocalAuth: class {}
+        sendMessage: async () => ({ key: { id: 'sent-message' } }),
+        end: error => { socket.ended = true; socket.endError = error; }
       };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({ commandEngine: {} }),
-    /Invalid command engine/
-  );
-
-  assert.equal(clientCreated, false);
-});
-test('startWhatsApp rejects a missing command engine', async () => {
-  const Module = require('node:module');
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  let clientCreated = false;
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: class {
-          constructor() {
-            clientCreated = true;
-          }
-        },
-        LocalAuth: class {}
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp(),
-    /Invalid command engine/
-  );
-
-  assert.equal(clientCreated, false);
-});
-test('startWhatsApp rejects a command engine without a handle function', async () => {
-  const Module = require('node:module');
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  let clientCreated = false;
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: class {
-          constructor() {
-            clientCreated = true;
-          }
-        },
-        LocalAuth: class {}
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({ commandEngine: { handle: null } }),
-    /Invalid command engine/
-  );
-
-  assert.equal(clientCreated, false);
-});
-test('startWhatsApp calls onReady when WhatsApp becomes ready', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  let readyCalled = false;
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
+      socket.options = socketOptions;
+      sockets.push(socket);
+      return socket;
     },
-    onReady: () => {
-      readyCalled = true;
-    }
-  });
-
-  assert.equal(readyCalled, false);
-
-  client.emit('ready');
-
-  assert.equal(readyCalled, true);
-});
-test('startWhatsApp forwards QR codes to the onQR callback', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
+    useMultiFileAuthState: async directory => {
+      authDirectories.push(directory);
       return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
+        state: authState,
+        saveCreds: async () => { saveCredsCount++; }
       };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  let receivedQR = null;
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
     },
-    onQR: qr => {
-      receivedQR = qr;
-    }
-  });
-
-  const testQR = 'NEXABOT-TEST-QR-CODE';
-
-  client.emit('qr', testQR);
-
-  assert.equal(receivedQR, testQR);
-});
-test('startWhatsApp calls onAuthenticated when WhatsApp authenticates', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
+    DisconnectReason: { loggedOut: 401 },
+    Browsers: { macOS: name => ['Mac OS', name, ''] }
+  };
 
   delete require.cache[modulePath];
-
   Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
+    if (request === '@whiskeysockets/baileys') return baileys;
+    if (request === 'pino') return () => ({ level: 'silent' });
     return originalLoad.call(this, request, parent, isMain);
   };
 
-  let startWhatsApp;
-
+  let whatsapp;
   try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
+    whatsapp = require('../src/whatsapp');
   } finally {
     Module._load = originalLoad;
-    delete require.cache[modulePath];
   }
 
-  let authenticated = false;
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    },
-    onAuthenticated: () => {
-      authenticated = true;
-    }
-  });
-
-  assert.equal(authenticated, false);
-
-  client.emit('authenticated');
-
-  assert.equal(authenticated, true);
-});
-test('startWhatsApp calls onAuthFailure when authentication fails', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
+  return {
+    whatsapp,
+    sockets,
+    authDirectories,
+    get saveCredsCount() { return saveCredsCount; },
+    cleanup() { delete require.cache[modulePath]; }
   };
+}
 
-  let startWhatsApp;
-
+test('startWhatsApp creates a Baileys socket and exposes pairing code requests', async () => {
+  const mock = loadWhatsAppWithBaileysMock();
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-start-test-' + process.pid);
+  const received = {};
   try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  let receivedFailure = null;
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    },
-    onAuthFailure: message => {
-      receivedFailure = message;
-    }
-  });
-
-  const testMessage = 'Authentication failed';
-
-  client.emit('auth_failure', testMessage);
-
-  assert.equal(receivedFailure, testMessage);
-});
-test('startWhatsApp calls onDisconnected when WhatsApp disconnects', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  let receivedReason = null;
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    },
-    onDisconnected: reason => {
-      receivedReason = reason;
-    }
-  });
-
-  const testReason = 'Connection closed';
-
-  client.emit('disconnected', testReason);
-
-  assert.equal(receivedReason, testReason);
-});
-test('startWhatsApp handles lifecycle events in the correct order', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  const events = [];
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async () => {},
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    },
-    onQR: () => events.push('qr'),
-    onAuthenticated: () => events.push('authenticated'),
-    onReady: () => events.push('ready'),
-    onDisconnected: () => events.push('disconnected')
-  });
-
-  client.emit('qr', 'test-qr-code');
-  client.emit('authenticated');
-  client.emit('ready');
-  client.emit('disconnected', 'Connection closed');
-
-  assert.deepEqual(events, [
-    'qr',
-    'authenticated',
-    'ready',
-    'disconnected'
-  ]);
-});
-test('startWhatsApp keeps the message handler active after ready', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  const receivedMessages = [];
-
-  const client = await startWhatsApp({
-    commandEngine: {
-    handle: async input => {
-  receivedMessages.push(input.text);
-},  
-      
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    }
-  });
-
-  client.emit('ready');
-
-  const message = {
-    from: '233241234567@c.us',
-    body: 'Hello NexaBot',
-    fromMe: false,
-    reply: async () => {}
-  };
-
-  client.emit('message', message);
-
-  await new Promise(resolve => setImmediate(resolve));
-
-  assert.deepEqual(receivedMessages, ['Hello NexaBot']);
-});
-test('startWhatsApp handles messages received before ready', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  const receivedMessages = [];
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async input => {
-        receivedMessages.push(input.text);
-      },
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    }
-  });
-
-  client.emit('message', {
-    from: '233241234567@c.us',
-    body: 'Message before ready',
-    fromMe: false,
-    reply: async () => {}
-  });
-
-  await new Promise(resolve => setImmediate(resolve));
-
-  assert.deepEqual(receivedMessages, ['Message before ready']);
-});
-test('startWhatsApp processes multiple incoming messages in quick succession', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  const receivedMessages = [];
-
-  const client = await startWhatsApp({
-    commandEngine: {
-      handle: async input => {
-        receivedMessages.push(input.text);
-      },
-      authorizer: {
-        authorize: () => ({ allowed: true })
-      }
-    }
-  });
-
-  for (const body of ['First message', 'Second message', 'Third message']) {
-    client.emit('message', {
-      from: '233241234567@c.us',
-      body,
-      fromMe: false,
-      reply: async () => {}
+    const client = await mock.whatsapp.startWhatsApp({
+      authDir: authRoot,
+      clientId: 'account-a',
+      commandEngine: createMockCommandEngine(async () => {}),
+      onCode: code => { received.code = code; },
+      onReady: () => { received.ready = true; }
     });
+
+    assert.equal(mock.sockets.length, 1);
+    assert.equal(
+      mock.authDirectories[0],
+      path.join(authRoot, 'baileys')
+    );
+    const code = await mock.whatsapp.requestPairingCode(client, '+233 24 123 4567');
+    assert.equal(code, '12345678');
+    assert.equal(mock.sockets[0].requestedPhone, '233241234567');
+    assert.equal(received.code, '12345678');
+
+    mock.sockets[0].ev.emit('connection.update', { connection: 'open' });
+    assert.equal(received.ready, true);
+
+    await client.destroy();
+    assert.equal(mock.sockets[0].ended, true);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
   }
-
-  await new Promise(resolve => setImmediate(resolve));
-
-  assert.deepEqual(receivedMessages, [
-    'First message',
-    'Second message',
-    'Third message'
-  ]);
 });
-test('startWhatsApp destroys the client when initialization fails', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
 
-  let destroyCount = 0;
+test('startWhatsApp persists credentials and reports logged-out sessions', async () => {
+  const mock = loadWhatsAppWithBaileysMock();
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-creds-test-' + process.pid);
+  const received = {};
+  try {
+    const client = await mock.whatsapp.startWhatsApp({
+      authDir: authRoot,
+      commandEngine: createMockCommandEngine(async () => {}),
+      onAuthenticated: () => { received.authenticated = true; },
+      onDisconnected: () => { received.disconnected = true; },
+      onAuthFailure: reason => { received.authFailure = reason; }
+    });
 
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw new Error('Initialization failed');
-    }
+    const socket = mock.sockets[0];
+    socket.ev.emit('creds.update', { registered: true });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(mock.saveCredsCount, 1);
+    assert.equal(received.authenticated, true);
 
-    async destroy() {
-      destroyCount++;
-    }
+    socket.ev.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: 401 }, message: 'logged out' } }
+    });
+    assert.equal(received.disconnected, true);
+    assert.match(received.authFailure, /logged out/i);
+    await client.destroy();
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
   }
+});
 
-  class MockLocalAuth {}
+test('startWhatsApp rejects an invalid command engine before opening a socket', async () => {
+  const mock = loadWhatsAppWithBaileysMock();
+  try {
+    await assert.rejects(
+      mock.whatsapp.startWhatsApp({ commandEngine: null }),
+      { message: 'Invalid command engine.' }
+    );
+    assert.equal(mock.sockets.length, 0);
+  } finally {
+    mock.cleanup();
+  }
+});
 
+test('startWhatsApp reports initial Baileys setup failures and rethrows them', async () => {
   const originalLoad = Module._load;
   const modulePath = require.resolve('../src/whatsapp');
-
+  const failure = new Error('Baileys auth store unavailable');
+  let reported;
   delete require.cache[modulePath];
 
   Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
+    if (request === '@whiskeysockets/baileys') {
       return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
+        default: () => { throw failure; },
+        useMultiFileAuthState: async () => ({ state: { creds: {}, keys: {} }, saveCreds: async () => {} }),
+        DisconnectReason: { loggedOut: 401 },
+        Browsers: { macOS: () => [] }
       };
     }
-
+    if (request === 'pino') return () => ({ level: 'silent' });
     return originalLoad.call(this, request, parent, isMain);
   };
 
-  let startWhatsApp;
-
+  let whatsapp;
   try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
+    whatsapp = require('../src/whatsapp');
   } finally {
     Module._load = originalLoad;
-    delete require.cache[modulePath];
   }
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      }
-    }),
-    { message: 'Initialization failed' }
-  );
-
-  assert.equal(destroyCount, 1);
-});
-test('startWhatsApp preserves the initialization error when client cleanup fails', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw new Error('Initialization failed');
-    }
-
-    async destroy() {
-      throw new Error('Cleanup failed');
-    }
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return {
-        Client: MockClient,
-        LocalAuth: MockLocalAuth
-      };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
 
   try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
+    await assert.rejects(
+      whatsapp.startWhatsApp({
+        commandEngine: createMockCommandEngine(async () => {}),
+        onError: error => { reported = error; }
+      }),
+      failure
+    );
+    assert.equal(reported, failure);
   } finally {
-    Module._load = originalLoad;
     delete require.cache[modulePath];
   }
-
-  let cleanupError;
-  let reportedError;
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      },
-      onCleanupError: error => {
-        cleanupError = error;
-      },
-      onError: error => {
-        reportedError = error;
-      }
-    }),
-    { message: 'Initialization failed' }
-  );
-
-  assert.equal(cleanupError?.message, 'Cleanup failed');
-  assert.equal(reportedError?.message, 'Initialization failed');
 });
-test('startWhatsApp preserves initialization error when onError callback fails', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw new Error('Initialization failed');
-    }
-
-    async destroy() {}
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return { Client: MockClient, LocalAuth: MockLocalAuth };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      },
-      onError: () => {
-        throw new Error('Error handler failed');
-      }
-    }),
-    { message: 'Initialization failed' }
-  );
-});
-test('startWhatsApp handles initialization failure when destroy is unavailable', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw new Error('Initialization failed');
-    }
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return { Client: MockClient, LocalAuth: MockLocalAuth };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      }
-    }),
-    { message: 'Initialization failed' }
-  );
-});
-test('startWhatsApp preserves initialization error when onCleanupError callback fails', async () => {
-  const { EventEmitter } = require('node:events');
-  const Module = require('node:module');
-
-  class MockClient extends EventEmitter {
-    async initialize() {
-      throw new Error('Initialization failed');
-    }
-
-    async destroy() {
-      throw new Error('Cleanup failed');
-    }
-  }
-
-  class MockLocalAuth {}
-
-  const originalLoad = Module._load;
-  const modulePath = require.resolve('../src/whatsapp');
-
-  delete require.cache[modulePath];
-
-  Module._load = function (request, parent, isMain) {
-    if (request === 'whatsapp-web.js') {
-      return { Client: MockClient, LocalAuth: MockLocalAuth };
-    }
-
-    return originalLoad.call(this, request, parent, isMain);
-  };
-
-  let startWhatsApp;
-
-  try {
-    ({ startWhatsApp } = require('../src/whatsapp'));
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[modulePath];
-  }
-
-  await assert.rejects(
-    startWhatsApp({
-      commandEngine: {
-        handle: async () => {},
-        authorizer: {
-          authorize: () => ({ allowed: true })
-        }
-      },
-      onCleanupError: () => {
-        throw new Error('Cleanup handler failed');
-      }
-    }),
-    { message: 'Initialization failed' }
-  );
-});
-
-
-test('Chromium lock diagnostics extracts a PID from a hostname-PID target', () => {
-  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
-
-  assert.equal(
-    parseChromiumLockOwnerPid('nexabot-8f5ddc577-9wppk-28'),
-    '28'
-  );
-});
-
-test('Chromium lock diagnostics does not treat a numeric-only target as a PID', () => {
-  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
-
-  assert.equal(
-    parseChromiumLockOwnerPid('7982704602740603820'),
-    null
-  );
-});
-
-test('Chromium lock diagnostics safely handles missing or invalid targets', () => {
-  const { parseChromiumLockOwnerPid } = require('../src/whatsapp');
-
-  assert.equal(parseChromiumLockOwnerPid(null), null);
-  assert.equal(parseChromiumLockOwnerPid(undefined), null);
-  assert.equal(parseChromiumLockOwnerPid('hostname-without-pid'), null);
-});
-
 
 test('Baileys messages.upsert forwards private and group messages to the command engine', async () => {
   const { EventEmitter } = require('node:events');
