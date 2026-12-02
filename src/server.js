@@ -102,6 +102,7 @@ function createRequestHandler(options = {}) {
       : null;
   const pairingAttempts = new Map();
   const failedPairingCooldowns = new Map();
+  const pairingResetLocks = new Set();
   const failedPairingCooldownMs = 60 * 1000;
   const pairingWindowMs = 10 * 60 * 1000;
   const maxPairingAttempts = 3;
@@ -284,10 +285,10 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        const session = options.sessionManager?.getSession(account.id);
-        const pairingReady = Boolean(
-          session && options.sessionManager?.getClient(account.id)
-        );
+        const session = typeof options.sessionManager?.getSession === 'function'
+          ? options.sessionManager.getSession(account.id)
+          : null;
+        const pairingReady = Boolean(session?.pairingReady);
 
         sendJson(200, {
           success: true,
@@ -298,7 +299,90 @@ function createRequestHandler(options = {}) {
         });
         return;
       }
-            if (req.method === 'POST' && requestPath === '/accounts/register') {
+            if (req.method === 'POST' && requestPath === '/pairing/reset') {
+        const sendJson = (status, data) => {
+          res.writeHead(status, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+          });
+          res.end(JSON.stringify(data));
+        };
+
+        if (!supabaseAuth || !options.supabase || !options.sessionManager?.restartSession) {
+          sendJson(503, {
+            success: false,
+            error: 'Pairing recovery service is unavailable.'
+          });
+          return;
+        }
+
+        const authorization = req.headers.authorization || '';
+        const accessToken = authorization.startsWith('Bearer ')
+          ? authorization.slice(7).trim()
+          : '';
+        const user = await supabaseAuth.verifyAccessToken(accessToken);
+        if (!user) {
+          sendJson(401, { success: false, error: 'Unauthorized' });
+          return;
+        }
+
+        const body = await readJsonBody(req);
+        if (body.confirmReset !== true) {
+          sendJson(400, {
+            success: false,
+            error: 'Explicit confirmation is required before backing up and resetting WhatsApp credentials.'
+          });
+          return;
+        }
+
+        const accountService = createAccountService(options.supabase);
+        const account = await accountService.getAccountForUser(user.id);
+        if (!account) {
+          sendJson(404, { success: false, error: 'NexaBot account not found.' });
+          return;
+        }
+
+        // Prevent overlapping resets from racing while the old session is stopped
+        // and its credential directory is backed up and replaced.
+        if (pairingResetLocks.has(account.id)) {
+          sendJson(409, {
+            success: false,
+            error: 'A WhatsApp pairing reset is already in progress.'
+          });
+          return;
+        }
+
+        pairingResetLocks.add(account.id);
+        try {
+          const commandEngine = typeof options.createCommandEngine === 'function'
+            ? options.createCommandEngine({ account })
+            : options.commandEngine;
+          if (!commandEngine) {
+            sendJson(503, { success: false, error: 'Command service is unavailable.' });
+            return;
+          }
+
+          const result = await options.sessionManager.restartSession({
+            accountId: account.id,
+            phoneNumber: account.phoneNumber,
+            commandEngine,
+            resetAuth: true
+          });
+
+          pairingAttempts.delete(account.phoneNumber);
+          failedPairingCooldowns.delete(account.phoneNumber);
+          sendJson(202, {
+            success: true,
+            message: 'Previous credentials were backed up and a fresh pairing session was started.',
+            session: options.sessionManager.getSession(account.id) || result
+          });
+          return;
+        } finally {
+          pairingResetLocks.delete(account.id);
+        }
+      }
+
+      if (req.method === 'POST' && requestPath === '/accounts/register') {
         const sendJson = (status, data) => {
           res.writeHead(status, {
             'Content-Type': 'application/json',
@@ -413,9 +497,12 @@ function createRequestHandler(options = {}) {
           return;
         }
 
+        const session = typeof options.sessionManager?.getSession === 'function'
+          ? options.sessionManager.getSession(account.id)
+          : null;
         const client = options.sessionManager?.getClient(account.id);
 
-        if (!client) {
+        if (!client || session?.pairingReady === false) {
           res.writeHead(503, {
             'Content-Type': 'application/json',
             'Cache-Control': 'no-store'

@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const makeWASocket = require('@whiskeysockets/baileys').default;
 const {
   useMultiFileAuthState,
@@ -90,6 +91,47 @@ function extractMessageText(rawMessage) {
   );
 }
 
+async function buildAuthDirectoryManifest(rootDir) {
+  const manifest = [];
+
+  async function visit(directory, relativeDirectory = '') {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+
+    for (const entry of entries) {
+      const relativePath = relativeDirectory
+        ? path.join(relativeDirectory, entry.name)
+        : entry.name;
+      const absolutePath = path.join(directory, entry.name);
+      const stats = await fs.promises.lstat(absolutePath);
+
+      if (stats.isDirectory()) {
+        manifest.push({ path: relativePath, type: 'directory' });
+        await visit(absolutePath, relativePath);
+      } else if (stats.isFile()) {
+        const bytes = await fs.promises.readFile(absolutePath);
+        manifest.push({
+          path: relativePath,
+          type: 'file',
+          size: stats.size,
+          sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+        });
+      } else if (stats.isSymbolicLink()) {
+        manifest.push({
+          path: relativePath,
+          type: 'symlink',
+          target: await fs.promises.readlink(absolutePath)
+        });
+      } else {
+        throw new Error(`Unsupported file type in WhatsApp credentials: ${relativePath}`);
+      }
+    }
+  }
+
+  await visit(rootDir);
+  return manifest;
+}
+
 async function createWhatsAppClient(options = {}) {
   const authDir = path.resolve(
     options.authDir ||
@@ -100,8 +142,47 @@ async function createWhatsAppClient(options = {}) {
   // Baileys credentials are deliberately isolated from the old LocalAuth
   // Chromium profile. Existing whatsapp-web.js data is left untouched.
   const baileysAuthDir = path.join(authDir, 'baileys');
-  await fs.promises.mkdir(baileysAuthDir, { recursive: true });
 
+  // A reset is only requested by the authenticated, explicit re-pairing route.
+  // Preserve the complete old credential directory before creating fresh state.
+  if (options.resetAuth === true) {
+    let existingAuth = false;
+    try {
+      existingAuth = (await fs.promises.stat(baileysAuthDir)).isDirectory();
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+
+    if (existingAuth) {
+      const backupRoot = path.join(authDir, 'baileys-backups');
+      await fs.promises.mkdir(backupRoot, { recursive: true });
+      const backupDir = path.join(
+        backupRoot,
+        `${new Date().toISOString().replace(/[:.]/g, '-')}-${crypto.randomUUID()}`
+      );
+      await fs.promises.cp(baileysAuthDir, backupDir, {
+        recursive: true,
+        errorOnExist: true,
+        force: false
+      });
+
+      const [originalManifest, backupManifest] = await Promise.all([
+        buildAuthDirectoryManifest(baileysAuthDir),
+        buildAuthDirectoryManifest(backupDir)
+      ]);
+      if (JSON.stringify(originalManifest) !== JSON.stringify(backupManifest)) {
+        throw new Error('Baileys credential backup verification failed; original credentials were preserved.');
+      }
+
+      console.warn('[WhatsApp] Existing Baileys credentials backed up before re-pairing:', {
+        clientId,
+        backupDirectory: backupDir
+      });
+      await fs.promises.rm(baileysAuthDir, { recursive: true, force: false });
+    }
+  }
+
+  await fs.promises.mkdir(baileysAuthDir, { recursive: true });
   const auth = await useMultiFileAuthState(baileysAuthDir);
   const version = await resolveBaileysVersion(options);
   const socket = makeWASocket({
@@ -337,6 +418,7 @@ async function startWhatsApp(options = {}) {
   let reconnectAttempts = 0;
   let reconnecting = false;
   let authenticatedNotified = false;
+  let resetAuthPending = options.resetAuth === true;
 
   function notifyAuthenticated() {
     if (authenticatedNotified) return;
@@ -347,6 +429,9 @@ async function startWhatsApp(options = {}) {
   const client = {
     get user() { return activeSocket?.user || null; },
     get authState() { return activeAuthState?.state || null; },
+    get pairingReady() {
+      return Boolean(activeSocket && !stopped && !activeAuthState?.state?.creds?.registered);
+    },
     async requestPairingCode(phoneNumber) {
       if (!activeSocket || typeof activeSocket.requestPairingCode !== 'function') {
         throw new Error('WhatsApp connection is not initialized yet.');
@@ -371,8 +456,10 @@ async function startWhatsApp(options = {}) {
   async function connect() {
     const socket = await createWhatsAppClient({
       authDir,
-      clientId
+      clientId,
+      resetAuth: resetAuthPending
     });
+    resetAuthPending = false;
 
     // A reconnect can still be loading auth state when destroy() is called.
     // Do not attach or leave that late socket running after shutdown.
