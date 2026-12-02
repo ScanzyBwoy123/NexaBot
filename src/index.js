@@ -10,7 +10,7 @@ function createNexaBot(options = {}) {
       .split(',')
       .map(id => id.trim())
       .filter(Boolean);
-    const deployerId =
+  const deployerId =
     options.deployerId ??
     process.env.DEPLOYER_ID ??
     '';
@@ -22,7 +22,7 @@ function createNexaBot(options = {}) {
     logger: options.logger
   });
 
-  for (const command of buildCommands()) {
+  for (const command of buildCommands({ prefix: engine.prefix })) {
     engine.register(command);
   }
 
