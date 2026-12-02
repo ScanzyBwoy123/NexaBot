@@ -51,6 +51,7 @@ function createSessionManager(options = {}) {
         commandEngine: options.commandEngine,
         clientId: `nexabot-${accountId}`,
         authDir: path.join(authRootDir, accountId),
+        resetAuth: options.resetAuth === true,
 
         onQR: () => {
           if (!session.stopping) {
@@ -113,7 +114,11 @@ function createSessionManager(options = {}) {
     return {
       accountId: session.accountId,
       status: session.status,
-      pairingReady: Boolean(session.client) && !session.stopping,
+      pairingReady: !session.stopping && (
+        typeof session.client?.pairingReady === 'boolean'
+          ? session.client.pairingReady
+          : Boolean(session.client)
+      ),
       createdAt: session.createdAt
     };
   }
@@ -122,6 +127,14 @@ function createSessionManager(options = {}) {
     validateAccountId(accountId);
 
     return sessions.get(accountId)?.client || null;
+  }
+
+  async function restartSession(options = {}) {
+    validateAccountId(options.accountId);
+    if (sessions.has(options.accountId)) {
+      await stopSession(options.accountId);
+    }
+    return startSession(options);
   }
 
   
@@ -167,7 +180,8 @@ async function stopSession(accountId) {
     startSession,
     getSession,
     getClient,
-    stopSession
+    stopSession,
+    restartSession
   };
 }
 
