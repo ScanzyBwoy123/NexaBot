@@ -5,11 +5,53 @@ const fs = require('node:fs');
 const makeWASocket = require('@whiskeysockets/baileys').default;
 const {
   useMultiFileAuthState,
+  fetchLatestBaileysVersion,
   DisconnectReason,
   Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
+
+async function resolveBaileysVersion(options = {}) {
+  const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
+  if (typeof fetchVersion !== 'function') return null;
+
+  const timeoutMs = Number.isFinite(options.versionLookupTimeoutMs) &&
+    options.versionLookupTimeoutMs > 0
+    ? options.versionLookupTimeoutMs
+    : 8000;
+  let timeout;
+
+  try {
+    const result = await Promise.race([
+      Promise.resolve().then(() => fetchVersion()),
+      new Promise((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error('WhatsApp Web version lookup timed out.')),
+          timeoutMs
+        );
+      })
+    ]);
+
+    if (
+      !Array.isArray(result?.version) ||
+      result.version.length !== 3 ||
+      !result.version.every(value => Number.isInteger(value) && value >= 0)
+    ) {
+      throw new Error('WhatsApp Web version lookup returned an invalid version.');
+    }
+
+    console.log('[WhatsApp] Resolved current WhatsApp Web version:', result.version);
+    return result.version;
+  } catch (error) {
+    console.warn('[WhatsApp] Could not resolve current WhatsApp Web version; using Baileys bundled default:', {
+      message: error?.message || 'Unknown version lookup error'
+    });
+    return null;
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
 
 function normalizeBaileysIdentity(value) {
   if (typeof value !== 'string') return value;
@@ -61,7 +103,9 @@ async function createWhatsAppClient(options = {}) {
   await fs.promises.mkdir(baileysAuthDir, { recursive: true });
 
   const auth = await useMultiFileAuthState(baileysAuthDir);
+  const version = await resolveBaileysVersion(options);
   const socket = makeWASocket({
+    ...(version ? { version } : {}),
     auth: auth.state,
     logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
     browser: Browsers.macOS('Desktop'),

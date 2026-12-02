@@ -80,6 +80,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
             capturedOptions = options;
             return socket;
           },
+          fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 1043857760], isLatest: true }),
           useMultiFileAuthState: async directory => {
             authDirectory = directory;
             return {
@@ -109,6 +110,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
       path.join(testAuthRoot, 'baileys')
     );
     assert.equal(capturedOptions.logger.level, 'debug');
+    assert.deepEqual(capturedOptions.version, [2, 3000, 1043857760]);
     assert.equal(capturedOptions.printQRInTerminal, false);
     assert.equal(capturedOptions.markOnlineOnConnect, false);
     assert.equal(capturedOptions.syncFullHistory, false);
@@ -119,6 +121,52 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
     delete require.cache[require.resolve('../src/whatsapp')];
   }
 });
+
+test('Baileys uses the dynamically resolved WhatsApp Web version', async () => {
+  const mock = loadWhatsAppWithBaileysMock({
+    fetchLatestBaileysVersion: async () => ({ version: [2, 3000, 123456789], isLatest: true })
+  });
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-version-test-' + process.pid);
+  try {
+    await mock.whatsapp.createWhatsAppClient({ authDir: authRoot });
+    assert.deepEqual(mock.sockets[0].options.version, [2, 3000, 123456789]);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
+
+test('Baileys falls back to its bundled version when WhatsApp Web lookup fails', async () => {
+  const mock = loadWhatsAppWithBaileysMock({
+    fetchLatestBaileysVersion: async () => { throw new Error('Version endpoint unavailable'); }
+  });
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-version-fallback-test-' + process.pid);
+  try {
+    await mock.whatsapp.createWhatsAppClient({ authDir: authRoot });
+    assert.equal(Object.hasOwn(mock.sockets[0].options, 'version'), false);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
+
+test('Baileys version lookup times out and falls back without blocking socket creation', async () => {
+  const mock = loadWhatsAppWithBaileysMock({
+    fetchLatestBaileysVersion: () => new Promise(() => {})
+  });
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-version-timeout-test-' + process.pid);
+  try {
+    await mock.whatsapp.createWhatsAppClient({
+      authDir: authRoot,
+      versionLookupTimeoutMs: 10
+    });
+    assert.equal(Object.hasOwn(mock.sockets[0].options, 'version'), false);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
+
 test('WhatsApp pairing requests a code using the supplied phone number', async () => {
   let receivedArguments;
 
@@ -1140,6 +1188,10 @@ function loadWhatsAppWithBaileysMock(options = {}) {
       sockets.push(socket);
       return socket;
     },
+    fetchLatestBaileysVersion: options.fetchLatestBaileysVersion || async () => ({
+      version: [2, 3000, 1043857760],
+      isLatest: true
+    }),
     useMultiFileAuthState: async directory => {
       authDirectories.push(directory);
       if (typeof options.loadAuthState === 'function') {
