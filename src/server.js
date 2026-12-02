@@ -102,6 +102,7 @@ function createRequestHandler(options = {}) {
       : null;
   const pairingAttempts = new Map();
   const failedPairingCooldowns = new Map();
+  const pairingResetLocks = new Set();
   const failedPairingCooldownMs = 60 * 1000;
   const pairingWindowMs = 10 * 60 * 1000;
   const maxPairingAttempts = 3;
@@ -341,29 +342,44 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        const commandEngine = typeof options.createCommandEngine === 'function'
-          ? options.createCommandEngine({ account })
-          : options.commandEngine;
-        if (!commandEngine) {
-          sendJson(503, { success: false, error: 'Command service is unavailable.' });
+        // Prevent overlapping resets from racing while the old session is stopped
+        // and its credential directory is backed up and replaced.
+        if (pairingResetLocks.has(account.id)) {
+          sendJson(409, {
+            success: false,
+            error: 'A WhatsApp pairing reset is already in progress.'
+          });
           return;
         }
 
-        const result = await options.sessionManager.restartSession({
-          accountId: account.id,
-          phoneNumber: account.phoneNumber,
-          commandEngine,
-          resetAuth: true
-        });
+        pairingResetLocks.add(account.id);
+        try {
+          const commandEngine = typeof options.createCommandEngine === 'function'
+            ? options.createCommandEngine({ account })
+            : options.commandEngine;
+          if (!commandEngine) {
+            sendJson(503, { success: false, error: 'Command service is unavailable.' });
+            return;
+          }
 
-        pairingAttempts.delete(account.phoneNumber);
-        failedPairingCooldowns.delete(account.phoneNumber);
-        sendJson(202, {
-          success: true,
-          message: 'Previous credentials were backed up and a fresh pairing session was started.',
-          session: options.sessionManager.getSession(account.id) || result
-        });
-        return;
+          const result = await options.sessionManager.restartSession({
+            accountId: account.id,
+            phoneNumber: account.phoneNumber,
+            commandEngine,
+            resetAuth: true
+          });
+
+          pairingAttempts.delete(account.phoneNumber);
+          failedPairingCooldowns.delete(account.phoneNumber);
+          sendJson(202, {
+            success: true,
+            message: 'Previous credentials were backed up and a fresh pairing session was started.',
+            session: options.sessionManager.getSession(account.id) || result
+          });
+          return;
+        } finally {
+          pairingResetLocks.delete(account.id);
+        }
       }
 
       if (req.method === 'POST' && requestPath === '/accounts/register') {
