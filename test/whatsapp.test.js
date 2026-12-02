@@ -64,57 +64,53 @@ function createMockCommandEngine(handle) {
     handle
   };
 }
-test('WhatsApp client uses a separate NexaBot authentication directory', () => {
+test('Baileys client uses a separate NexaBot authentication directory', async () => {
   const originalLoad = Module._load;
   let capturedOptions;
-
-  class MockLocalAuth {
-    constructor(options) {
-      this.options = options;
-    }
-  }
-
-  class MockClient {
-    constructor(options) {
-      capturedOptions = options;
-    }
-  }
+  let authDirectory;
+  const { EventEmitter } = require('node:events');
+  const socket = { ev: new EventEmitter() };
 
   try {
     Module._load = function (request, parent, isMain) {
-      if (request === 'whatsapp-web.js') {
+      if (request === '@whiskeysockets/baileys') {
         return {
-          Client: MockClient,
-          LocalAuth: MockLocalAuth
+          default: options => {
+            capturedOptions = options;
+            return socket;
+          },
+          useMultiFileAuthState: async directory => {
+            authDirectory = directory;
+            return {
+              state: { creds: { registered: false }, keys: {} },
+              saveCreds: async () => {}
+            };
+          },
+          DisconnectReason: { loggedOut: 401 },
+          Browsers: { macOS: name => ['Mac OS', name, ''] }
         };
       }
-
+      if (request === 'pino') return () => ({ level: 'silent' });
       return originalLoad.call(this, request, parent, isMain);
     };
 
     const modulePath = require.resolve('../src/whatsapp');
     delete require.cache[modulePath];
-
     const { createWhatsAppClient } = require('../src/whatsapp');
-
-    const client = createWhatsAppClient({
+    const client = await createWhatsAppClient({
       authDir: '.test-nexabot-auth',
       clientId: 'nexabot-test'
     });
 
-    assert.ok(client instanceof MockClient);
-
+    assert.equal(client, socket);
     assert.equal(
-      capturedOptions.authStrategy.options.clientId,
-      'nexabot-test'
+      authDirectory,
+      path.join(path.resolve('.test-nexabot-auth'), 'baileys')
     );
-
-    assert.equal(
-      capturedOptions.authStrategy.options.dataPath,
-      path.resolve('.test-nexabot-auth')
-    );
-
-    assert.equal(capturedOptions.puppeteer.headless, true);
+    assert.equal(capturedOptions.printQRInTerminal, false);
+    assert.equal(capturedOptions.markOnlineOnConnect, false);
+    assert.equal(capturedOptions.syncFullHistory, false);
+    assert.ok(capturedOptions.auth.creds);
   } finally {
     Module._load = originalLoad;
     delete require.cache[require.resolve('../src/whatsapp')];
@@ -135,7 +131,7 @@ test('WhatsApp pairing requests a code using the supplied phone number', async (
   const code = await requestPairingCode(client, '+233 24 123 4567');
 
   assert.equal(code, '12345678');
-  assert.deepEqual(receivedArguments, ['233241234567', true]);
+  assert.deepEqual(receivedArguments, ['233241234567']);
 });
 test('WhatsApp event handlers respond to all connection events including pairing code', () => {
   const { EventEmitter } = require('node:events');
