@@ -91,7 +91,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
           Browsers: { macOS: name => ['Mac OS', name, ''] }
         };
       }
-      if (request === 'pino') return () => ({ level: 'silent' });
+      if (request === 'pino') return options => ({ level: options.level });
       return originalLoad.call(this, request, parent, isMain);
     };
 
@@ -108,6 +108,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
       authDirectory,
       path.join(testAuthRoot, 'baileys')
     );
+    assert.equal(capturedOptions.logger.level, 'debug');
     assert.equal(capturedOptions.printQRInTerminal, false);
     assert.equal(capturedOptions.markOnlineOnConnect, false);
     assert.equal(capturedOptions.syncFullHistory, false);
@@ -1274,6 +1275,9 @@ test('startWhatsApp persists credentials and reports logged-out sessions', async
     });
 
     const socket = mock.sockets[0];
+    const originalConsoleError = console.error;
+    const diagnosticLogs = [];
+    console.error = (message, details) => diagnosticLogs.push({ message, details });
     socket.ev.emit('creds.update', { registered: true });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(mock.saveCredsCount, 1);
@@ -1285,6 +1289,12 @@ test('startWhatsApp persists credentials and reports logged-out sessions', async
     });
     assert.equal(received.disconnected, true);
     assert.match(received.authFailure, /logged out/i);
+    assert.equal(diagnosticLogs.length, 1);
+    assert.equal(diagnosticLogs[0].message, '[WhatsApp] Baileys connection closed:');
+    assert.equal(diagnosticLogs[0].details.statusCode, 401);
+    assert.equal(diagnosticLogs[0].details.statusReason, 'loggedOut');
+    assert.equal(diagnosticLogs[0].details.message, 'logged out');
+    console.error = originalConsoleError;
     await client.destroy();
   } finally {
     mock.cleanup();

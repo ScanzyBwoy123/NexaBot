@@ -63,7 +63,7 @@ async function createWhatsAppClient(options = {}) {
   const auth = await useMultiFileAuthState(baileysAuthDir);
   const socket = makeWASocket({
     auth: auth.state,
-    logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'silent' }),
+    logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
     browser: Browsers.macOS('Desktop'),
     printQRInTerminal: false,
     markOnlineOnConnect: false,
@@ -358,7 +358,17 @@ async function startWhatsApp(options = {}) {
     socket.ev.on('connection.update', update => {
       if (update.connection === 'open') reconnectAttempts = 0;
       if (update.connection !== 'close' || stopped) return;
-      const statusCode = update.lastDisconnect?.error?.output?.statusCode;
+      const disconnectError = update.lastDisconnect?.error;
+      const statusCode = disconnectError?.output?.statusCode;
+      const statusReason = Object.entries(DisconnectReason)
+        .find(([, value]) => value === statusCode)?.[0] || 'unknown';
+      console.error('[WhatsApp] Baileys connection closed:', {
+        clientId,
+        statusCode: statusCode ?? null,
+        statusReason,
+        errorName: disconnectError?.name || null,
+        message: disconnectError?.message || 'No disconnect error message supplied'
+      });
       if (activeSocket === socket) {
         activeSocket = null;
         activeAuthState = null;
