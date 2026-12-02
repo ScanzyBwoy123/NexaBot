@@ -189,7 +189,9 @@ async function createWhatsAppClient(options = {}) {
     ...(version ? { version } : {}),
     auth: auth.state,
     logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
-    browser: Browsers.macOS('Desktop'),
+    // Use a Linux Chrome identity for the headless Northflank container.
+    // WhatsApp has rejected the macOS/Desktop identity during companion pairing.
+    browser: ['Ubuntu', 'Chrome', '20.0.04'],
     printQRInTerminal: false,
     markOnlineOnConnect: false,
     syncFullHistory: false,
