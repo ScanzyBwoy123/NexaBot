@@ -710,7 +710,7 @@ test('real NexaBot instances enforce separate deployer identities', async () => 
 
   assert.equal(botA.replies.length, 0);
   assert.equal(botB.replies.length, 1);
-  assert.match(botB.replies[0], /menu: This feature is not connected yet/i);
+  assert.match(botB.replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot prevents one deployer from using another bot own inbox', async () => {
   const { EventEmitter } = require('node:events');
@@ -793,8 +793,8 @@ test('NexaBot developer has access to every bot instance', async () => {
 
   assert.equal(botA.replies.length, 1);
   assert.equal(botB.replies.length, 1);
-  assert.match(botA.replies[0], /menu: This feature is not connected yet/i);
-  assert.match(botB.replies[0], /menu: This feature is not connected yet/i);
+  assert.match(botA.replies[0], /NexaBot Command Menu/);
+  assert.match(botB.replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot deployer inbox commands stay isolated to their own bot instance', async () => {
   const { EventEmitter } = require('node:events');
@@ -834,7 +834,7 @@ test('NexaBot deployer inbox commands stay isolated to their own bot instance', 
 
   assert.equal(botA.replies.length, 1);
   assert.equal(botB.replies.length, 0);
-  assert.match(botA.replies[0], /menu: This feature is not connected yet/i);
+  assert.match(botA.replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot processes a WhatsApp message through to its final reply', async () => {
   const { EventEmitter } = require('node:events');
@@ -862,7 +862,7 @@ test('NexaBot processes a WhatsApp message through to its final reply', async ()
   await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /menu: This feature is not connected yet/i);
+  assert.match(replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot developer can use commands from their own WhatsApp inbox', async () => {
   const { EventEmitter } = require('node:events');
@@ -899,7 +899,7 @@ test('NexaBot developer can use commands from their own WhatsApp inbox', async (
   await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /menu: This feature is not connected yet/i);
+  assert.match(replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot deployer can use commands from their own WhatsApp inbox', async () => {
   const { EventEmitter } = require('node:events');
@@ -936,7 +936,7 @@ test('NexaBot deployer can use commands from their own WhatsApp inbox', async ()
   await new Promise(resolve => setImmediate(resolve));
 
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /menu: This feature is not connected yet/i);
+  assert.match(replies[0], /NexaBot Command Menu/);
 });
 test('NexaBot rejects spoofed deployer identity in an unauthorized inbox', async () => {
   const { EventEmitter } = require('node:events');
