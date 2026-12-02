@@ -329,6 +329,16 @@ async function startWhatsApp(options = {}) {
       authDir,
       clientId
     });
+
+    // A reconnect can still be loading auth state when destroy() is called.
+    // Do not attach or leave that late socket running after shutdown.
+    if (stopped) {
+      if (typeof socket.end === 'function') {
+        socket.end(new Error('WhatsApp session stopped during connection setup.'));
+      }
+      return null;
+    }
+
     activeSocket = socket;
     activeAuthState = socket.nexabotAuth;
 
