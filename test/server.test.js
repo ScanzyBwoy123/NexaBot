@@ -2302,7 +2302,6 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
 
   let requestedAccountId;
   let requestedPhoneNumber;
-  let requestedIsMobile;
 
   const supabase = {
     auth: {
@@ -2357,9 +2356,8 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
       requestedAccountId = accountId;
 
       return {
-        requestPairingCode: async (phoneNumber, isMobile) => {
+        requestPairingCode: async phoneNumber => {
           requestedPhoneNumber = phoneNumber;
-          requestedIsMobile = isMobile;
           return '87654321';
         }
       };
@@ -2405,7 +2403,6 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
   assert.equal(result.code, '87654321');
   assert.equal(requestedAccountId, 'account-uuid-1');
   assert.equal(requestedPhoneNumber, '233241234567');
-  assert.equal(requestedIsMobile, true);
 });
 test('session start rejects unauthenticated requests', async () => {
   const { Readable } = require('node:stream');
