@@ -292,6 +292,13 @@ async function startWhatsApp(options = {}) {
   let reconnectTimer = null;
   let reconnectAttempts = 0;
   let reconnecting = false;
+  let authenticatedNotified = false;
+
+  function notifyAuthenticated() {
+    if (authenticatedNotified) return;
+    authenticatedNotified = true;
+    options.onAuthenticated?.();
+  }
 
   const client = {
     get user() { return activeSocket?.user || null; },
@@ -332,10 +339,10 @@ async function startWhatsApp(options = {}) {
           message: error?.message
         });
       });
-      if (credentials?.registered) options.onAuthenticated?.();
+      if (credentials?.registered) notifyAuthenticated();
     });
 
-    registerWhatsAppEvents(socket, options);
+    registerWhatsAppEvents(socket, { ...options, onAuthenticated: notifyAuthenticated });
     registerMessageHandler(socket, commandEngine, options);
 
     socket.ev.on('connection.update', update => {
