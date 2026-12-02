@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('node:path');
 const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -667,9 +668,13 @@ function startServer(options = {}) {
       throw new Error('A registered account phone number is required.');
     }
 
+    const authRootDir = path.resolve(
+      process.env.NEXABOT_AUTH_DIR || '.nexabot-auth'
+    );
     return createNexaBot({
       developerIds: config.developerIds,
-      deployerId: account.phoneNumber
+      deployerId: account.phoneNumber,
+      settingsFile: path.join(authRootDir, account.id, 'nexabot-settings.json')
     });
   };
 
