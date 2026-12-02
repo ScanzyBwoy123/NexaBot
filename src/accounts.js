@@ -54,6 +54,22 @@ function createAccountService(supabase) {
 
     if (error) {
       if (error.code === '23505') {
+        // A retry by the same authenticated user is safe only when the
+        // existing account is theirs and uses the same phone number.
+        // A phone number owned by another user remains a conflict.
+        const existingAccount = await getAccountForUser(authUserId);
+
+        if (
+          existingAccount &&
+          existingAccount.phoneNumber === phoneNumber
+        ) {
+          return {
+            success: true,
+            existing: true,
+            account: existingAccount
+          };
+        }
+
         return {
           success: false,
           error: 'ACCOUNT_ALREADY_EXISTS'
@@ -65,6 +81,7 @@ function createAccountService(supabase) {
 
     return {
       success: true,
+      existing: false,
       account: {
         id: data.id,
         phoneNumber: data.phone_e164,
