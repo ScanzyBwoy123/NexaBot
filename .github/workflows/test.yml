@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - migration/baileys-websocket-engine
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   test:
