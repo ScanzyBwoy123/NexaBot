@@ -56,6 +56,8 @@ test('explicit credential reset backs up existing Baileys files before creating 
   const baileysDir = path.join(authDir, 'baileys');
   await fs.mkdir(baileysDir, { recursive: true });
   await fs.writeFile(path.join(baileysDir, 'creds.json'), '{"registered":true}');
+  await fs.mkdir(path.join(baileysDir, 'app-state-sync'), { recursive: true });
+  await fs.writeFile(path.join(baileysDir, 'app-state-sync', 'key-1.json'), '{"key":"preserve-me"}');
   const sockets = [];
 
   const mockedBaileys = {
@@ -97,6 +99,11 @@ test('explicit credential reset backs up existing Baileys files before creating 
       'utf8'
     );
     assert.equal(backedUpCredentials, '{"registered":true}');
+    const backedUpNestedKey = await fs.readFile(
+      path.join(backupRoot, backupDirectories[0], 'app-state-sync', 'key-1.json'),
+      'utf8'
+    );
+    assert.equal(backedUpNestedKey, '{"key":"preserve-me"}');
     assert.deepEqual(await fs.readdir(baileysDir), []);
     assert.equal(sockets.length, 1);
     assert.deepEqual(sockets[0].options.auth.creds, { registered: false });
