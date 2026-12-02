@@ -2251,7 +2251,7 @@ test('Baileys messages.upsert forwards private and group messages to the command
     type: 'notify',
     messages: [{
       key: {
-        remoteJid: '233240001111@s.whatsapp.net',
+        remoteJid: '233241234567@s.whatsapp.net',
         participant: undefined,
         fromMe: false,
         id: 'incoming-1'
@@ -2262,7 +2262,7 @@ test('Baileys messages.upsert forwards private and group messages to the command
 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(received.length, 1);
-  assert.equal(received[0].senderId, '233240001111@c.us');
+  assert.equal(received[0].senderId, '233241234567@c.us');
   assert.equal(received[0].text, '.ping');
 });
 
@@ -2285,7 +2285,7 @@ test('Baileys group messages use the participant identity and unwrap ephemeral t
     messages: [{
       key: {
         remoteJid: '120363000000000000@g.us',
-        participant: '233240009999:4@s.whatsapp.net',
+        participant: '233241234567:4@s.whatsapp.net',
         fromMe: false,
         id: 'group-1'
       },
@@ -2300,7 +2300,7 @@ test('Baileys group messages use the participant identity and unwrap ephemeral t
   });
 
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(received.senderId, '233240009999@c.us');
+  assert.equal(received.senderId, '233241234567@c.us');
   assert.equal(received.chatId, '120363000000000000@g.us');
 });
 
@@ -2323,14 +2323,14 @@ test('Baileys reply sends quoted text through the socket', async () => {
   }));
 
   const raw = {
-    key: { remoteJid: '233240001111@s.whatsapp.net', fromMe: false, id: 'incoming-2' },
+    key: { remoteJid: '233241234567@s.whatsapp.net', fromMe: false, id: 'incoming-2' },
     message: { conversation: '.ping' }
   };
   ev.emit('messages.upsert', { type: 'notify', messages: [raw] });
   await new Promise(resolve => setImmediate(resolve));
   await received.reply('Pong!');
 
-  assert.equal(sent[0], '233240001111@s.whatsapp.net');
+  assert.equal(sent[0], '233241234567@s.whatsapp.net');
   assert.deepEqual(sent[1], { text: 'Pong!' });
   assert.equal(sent[2].quoted, raw);
 });
