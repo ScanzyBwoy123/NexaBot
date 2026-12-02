@@ -176,11 +176,14 @@ function createCommands(options = {}) {
           const admins = (groupMetadata.participants || [])
             .filter(participant => participant.admin === 'admin' || participant.admin === 'superadmin');
           if (!admins.length) return { message: 'No group administrators were found.' };
-          return { message: `🛡️ *Group Administrators*\n${admins.map((participant, index) => {
-            const jid = participant.id || participant.phoneNumber || 'Unknown';
-            const number = jid.split('@')[0].split(':')[0];
-            return `${index + 1}. @${number}`;
-          }).join('\n')}`, mentions: admins.map(participant => participant.id).filter(Boolean) };
+          return { message: {
+            text: `🛡️ *Group Administrators*\n${admins.map((participant, index) => {
+              const jid = participant.id || participant.phoneNumber || 'Unknown';
+              const number = jid.split('@')[0].split(':')[0];
+              return `${index + 1}. @${number}`;
+            }).join('\n')}`,
+            mentions: admins.map(participant => participant.id || participant.phoneNumber).filter(Boolean)
+          } }
         };
         break;
       case 'tagall':
