@@ -255,6 +255,8 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
   if (client.ev && typeof client.ev.on === 'function') {
     client.ev.on('messages.upsert', event => {
+      // Ignore history append events so old commands are never replayed.
+      if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) handleBaileysMessage(message);
     });
   } else {
@@ -330,11 +332,16 @@ async function startWhatsApp(options = {}) {
     registerMessageHandler(socket, commandEngine, options);
 
     socket.ev.on('connection.update', update => {
+      if (update.connection === 'open') reconnectAttempts = 0;
       if (update.connection !== 'close' || stopped) return;
       const statusCode = update.lastDisconnect?.error?.output?.statusCode;
       if (statusCode === DisconnectReason.loggedOut) {
         options.onAuthFailure?.('WhatsApp session logged out.');
         return;
+      }
+      if (activeSocket === socket) {
+        activeSocket = null;
+        activeAuthState = null;
       }
       scheduleReconnect();
     });
@@ -355,16 +362,18 @@ async function startWhatsApp(options = {}) {
       reconnectTimer = null;
       if (stopped || reconnecting) return;
       reconnecting = true;
+      let failed = false;
       try {
         await connect();
       } catch (error) {
+        failed = true;
         console.error('[WhatsApp] Baileys reconnect failed:', {
           clientId,
           message: error?.message
         });
-        scheduleReconnect();
       } finally {
         reconnecting = false;
+        if (failed) scheduleReconnect();
       }
     }, delay);
     reconnectTimer.unref?.();
