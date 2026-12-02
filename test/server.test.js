@@ -1962,6 +1962,14 @@ test('registration rejects duplicate phone numbers', async () => {
     select() {
       return this;
     },
+    eq() {
+      return {
+        maybeSingle: async () => ({
+          data: null,
+          error: null
+        })
+      };
+    },
     single: async () => ({
       data: null,
       error: {
@@ -2020,6 +2028,107 @@ test('registration rejects duplicate phone numbers', async () => {
     }
   }
 });
+test('registration safely resumes an existing account owned by the authenticated user', async () => {
+  const previousSetting = process.env.ENABLE_PUBLIC_REGISTRATION;
+  process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
+
+  const existingAccount = {
+    id: 'existing-account-123',
+    phoneNumber: '233241234567',
+    status: 'pairing_pending'
+  };
+  let lookupUserId;
+  let insertCount = 0;
+
+  const supabase = {
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: 'test-user-123' } },
+        error: null
+      })
+    },
+    schema(schemaName) {
+      assert.equal(schemaName, 'nexabot');
+      return this;
+    },
+    from(tableName) {
+      assert.equal(tableName, 'accounts');
+      return {
+        insert() {
+          insertCount += 1;
+          return this;
+        },
+        select() {
+          return this;
+        },
+        single: async () => ({
+          data: null,
+          error: { code: '23505', message: 'Duplicate key' }
+        }),
+        eq(column, value) {
+          assert.equal(column, 'auth_user_id');
+          lookupUserId = value;
+          return {
+            maybeSingle: async () => ({
+              data: {
+                id: existingAccount.id,
+                phone_e164: existingAccount.phoneNumber,
+                account_status: existingAccount.status
+              },
+              error: null
+            })
+          };
+        }
+      };
+    }
+  };
+
+  const handler = createRequestHandler({ supabase });
+  let statusCode;
+  let responseBody;
+
+  const { Readable } = require('node:stream');
+  const req = Readable.from([
+    JSON.stringify({ phoneNumber: '+233 24 123 4567' })
+  ]);
+  req.method = 'POST';
+  req.url = '/accounts/register';
+  req.headers = {
+    authorization: 'Bearer test-access-token'
+  };
+
+  const res = {
+    headersSent: false,
+    writeHead(status, headers) {
+      statusCode = status;
+      this.headers = headers;
+      this.headersSent = true;
+    },
+    end(body) {
+      responseBody = body;
+    }
+  };
+
+  try {
+    await handler(req, res);
+    const data = JSON.parse(responseBody);
+
+    assert.equal(statusCode, 200);
+    assert.equal(data.success, true);
+    assert.equal(data.existing, true);
+    assert.deepEqual(data.account, existingAccount);
+    assert.equal(lookupUserId, 'test-user-123');
+    assert.equal(insertCount, 1);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+  } finally {
+    if (previousSetting === undefined) {
+      delete process.env.ENABLE_PUBLIC_REGISTRATION;
+    } else {
+      process.env.ENABLE_PUBLIC_REGISTRATION = previousSetting;
+    }
+  }
+});
+
 test('registration rejects invalid phone numbers with 400', async () => {
   const previousSetting = process.env.ENABLE_PUBLIC_REGISTRATION;
   process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
