@@ -260,14 +260,16 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       for (const message of event?.messages || []) handleBaileysMessage(message);
     });
   } else {
-    client.on('message', message => void processMessage(message, false));
+    // Return the processing promise so callers and tests can await completion.
+    client.on('message', message => processMessage(message, false));
     client.on('message_create', message => {
-      if (!message || !message.fromMe) return;
+      if (!message || !message.fromMe) return Promise.resolve();
       if (pendingReplyCount > 0) {
         bufferedOutgoingMessages.push(message);
-        return;
+        return Promise.resolve();
       }
-      if (!isSuppressedMessage(message)) void processMessage(message, true);
+      if (!isSuppressedMessage(message)) return processMessage(message, true);
+      return Promise.resolve();
     });
   }
 
