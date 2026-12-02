@@ -97,9 +97,7 @@ function registerWhatsAppEvents(client, handlers = {}) {
       }
     });
 
-    client.ev.on('creds.update', credentials => {
-      if (credentials?.registered) handlers.onAuthenticated?.();
-    });
+    // startWhatsApp owns credential persistence and the single authenticated callback.
     return client;
   }
 
