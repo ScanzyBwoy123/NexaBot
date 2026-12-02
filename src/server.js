@@ -360,8 +360,9 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        sendJson(201, {
+        sendJson(result.existing ? 200 : 201, {
           success: true,
+          existing: Boolean(result.existing),
           account: result.account
         });
         return;
