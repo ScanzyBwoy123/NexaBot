@@ -1,7 +1,19 @@
 'use strict';
 
+const fs = require('node:fs');
 const { CommandEngine } = require('./core/commandEngine');
 const { buildCommands } = require('./commands');
+
+function readSavedPrefix(settingsFile) {
+  if (!settingsFile) return null;
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    return typeof settings?.prefix === 'string' ? settings.prefix : null;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
 
 function createNexaBot(options = {}) {
   const developerIds =
@@ -15,16 +27,27 @@ function createNexaBot(options = {}) {
     process.env.DEPLOYER_ID ??
     '';
 
-  const engine = new CommandEngine({
-    prefix: options.prefix ?? process.env.COMMAND_PREFIX ?? '.',
-    developerIds,
-    deployerId,
-    logger: options.logger
+  const savedPrefix = readSavedPrefix(options.settingsFile);
+  const initialPrefix = options.prefix ?? savedPrefix ?? process.env.COMMAND_PREFIX ?? '.';
+  let engine;
+
+  const commands = buildCommands({
+    prefix: initialPrefix,
+    settingsFile: options.settingsFile,
+    ownerName: options.ownerName ?? process.env.NEXABOT_OWNER_NAME ?? '',
+    ownerContact: options.ownerContact ?? process.env.NEXABOT_OWNER_CONTACT ?? '',
+    onPrefixChange: prefix => {
+      if (engine) engine.prefix = prefix;
+    }
   });
 
-  for (const command of buildCommands({ prefix: engine.prefix })) {
-    engine.register(command);
-  }
+  engine = new CommandEngine({
+    prefix: initialPrefix,
+    developerIds,
+    deployerId,
+    logger: options.logger,
+    commands
+  });
 
   return engine;
 }
@@ -32,5 +55,6 @@ function createNexaBot(options = {}) {
 module.exports = {
   CommandEngine,
   createNexaBot,
-  buildCommands
+  buildCommands,
+  readSavedPrefix
 };

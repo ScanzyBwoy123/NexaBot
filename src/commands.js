@@ -1,5 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
@@ -14,7 +17,7 @@ const plannedCommands = [
   ['restart', 'Restart the bot service.', 'deployer'],
   ['settings', 'Show account settings.', 'deployer'],
   ['mission', 'Show the NexaBot mission.', 'deployer'],
-  ['owner', 'Show owner information.', 'deployer'],
+  ['owner', 'Show configured owner information.', 'deployer'],
   ['menu', 'Display available commands.', 'deployer'],
   ['ping', 'Check command-engine responsiveness.', 'deployer'],
   ['alive', 'Check whether NexaBot is online.', 'deployer'],
@@ -25,12 +28,13 @@ const plannedCommands = [
   ['tagall', 'Mention group members.', 'deployer'],
   ['clear', 'Clear temporary command data.', 'deployer'],
   ['report', 'Submit a bot report.', 'deployer'],
-  ['setprefix', 'Change the command prefix.', 'deployer'],
-  ['ownerinfo', 'Show owner contact information.', 'deployer']
+  ['setprefix', 'Change this account command prefix.', 'deployer'],
+  ['ownerinfo', 'Show configured owner contact information.', 'deployer']
 ];
 
 const activeCommands = new Set([
-  'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help'
+  'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
+  'owner', 'ownerinfo', 'setprefix'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -47,46 +51,60 @@ function formatUptime(totalSeconds) {
   return parts.join(' ');
 }
 
+function validPrefix(value) {
+  return typeof value === 'string' &&
+    value.length >= 1 &&
+    value.length <= 3 &&
+    !/[\s\p{L}\p{N}]/u.test(value);
+}
+
+function persistPrefix(settingsFile, prefix) {
+  if (!settingsFile) return;
+  const file = path.resolve(settingsFile);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let settings = {};
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  settings.prefix = prefix;
+  const temporary = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temporary, JSON.stringify(settings, null, 2), { mode: 0o600 });
+  fs.renameSync(temporary, file);
+}
+
 function createCommands(options = {}) {
-  const prefix = options.prefix || '.';
+  let currentPrefix = options.prefix || '.';
+  const getPrefix = () => currentPrefix;
   const startedAt = Number.isFinite(options.startedAt) ? options.startedAt : Date.now();
   const getUptime = typeof options.getUptime === 'function'
     ? options.getUptime
     : () => process.uptime();
 
-  const descriptions = new Map(
-    plannedCommands.map(([name, description]) => [name, description])
-  );
-
   return plannedCommands.map(([name, description, permission]) => {
     let execute;
-
     switch (name) {
       case 'menu':
         execute = async () => {
+          const prefix = getPrefix();
           const available = plannedCommands
             .filter(([commandName]) => activeCommands.has(commandName))
             .map(([commandName, commandDescription]) => `${prefix}${commandName} — ${commandDescription}`);
           const developing = plannedCommands
             .filter(([commandName]) => !activeCommands.has(commandName))
             .map(([commandName]) => `${prefix}${commandName}`);
-          return {
-            message: [
-              '🤖 *NexaBot Command Menu*',
-              '',
-              '*Available now*',
-              ...available,
-              '',
-              '*In development*',
-              developing.join(', '),
-              '',
-              'Use .help <command> for command details.'
-            ].join('\n')
-          };
+          return { message: [
+            '🤖 *NexaBot Command Menu*', '', '*Available now*', ...available,
+            '', '*In development*', developing.join(', '), '',
+            `Use ${prefix}help <command> for command details.`
+          ].join('\n') };
         };
         break;
       case 'help':
         execute = async ({ args }) => {
+          const prefix = getPrefix();
           const requested = (args[0] || '').replace(prefix, '').toLowerCase();
           if (requested) {
             const item = plannedCommands.find(([commandName]) => commandName === requested);
@@ -103,44 +121,54 @@ function createCommands(options = {}) {
         });
         break;
       case 'alive':
-        execute = async () => ({
-          message: '✅ NexaBot is online and receiving commands.'
-        });
+        execute = async () => ({ message: '✅ NexaBot is online and receiving commands.' });
         break;
       case 'uptime':
-        execute = async () => ({
-          message: `⏱️ NexaBot uptime: ${formatUptime(getUptime())}`
-        });
+        execute = async () => ({ message: `⏱️ NexaBot uptime: ${formatUptime(getUptime())}` });
         break;
       case 'bot':
-        execute = async () => ({
-          message: '🤖 *NexaBot*\nWhatsApp automation platform. Core command engine is online.'
-        });
+        execute = async () => ({ message: '🤖 *NexaBot*\nWhatsApp automation platform. Core command engine is online.' });
         break;
       case 'mission':
-        execute = async () => ({
-          message: '🎯 *NexaBot Mission*\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.'
-        });
+        execute = async () => ({ message: '🎯 *NexaBot Mission*\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
         break;
       case 'settings':
+        execute = async () => ({ message: `⚙️ *NexaBot Settings*\nCommand prefix: ${getPrefix()}\nYour WhatsApp session is managed separately from other customer sessions.` });
+        break;
+      case 'owner':
         execute = async () => ({
-          message: `⚙️ *NexaBot Settings*\nCommand prefix: ${prefix}\nYour WhatsApp session is managed separately from other customer sessions.`
+          message: options.ownerName
+            ? `👤 *NexaBot Owner*\n${options.ownerName}`
+            : 'Owner display information has not been configured.'
         });
         break;
-      default:
+      case 'ownerinfo':
         execute = async () => ({
-          message: `${name}: This feature is still in development.`
+          message: options.ownerContact
+            ? `📇 *NexaBot Owner Contact*\n${options.ownerContact}`
+            : 'Owner contact information has not been configured.'
         });
+        break;
+      case 'setprefix':
+        execute = async ({ args }) => {
+          const nextPrefix = args[0];
+          if (!validPrefix(nextPrefix)) {
+            return { message: `Usage: ${getPrefix()}setprefix <symbol>\nChoose 1–3 non-letter, non-number characters, such as ! or #.` };
+          }
+          persistPrefix(options.settingsFile, nextPrefix);
+          currentPrefix = nextPrefix;
+          options.onPrefixChange?.(nextPrefix);
+          return { message: `✅ Command prefix changed to: ${nextPrefix}\nThis setting is saved for this NexaBot account.` };
+        };
+        break;
+      default:
+        execute = async () => ({ message: `${name}: This feature is still in development.` });
     }
-
     return { name, description, permission, aliases: [], execute };
   });
 }
 
 module.exports = {
-  plannedCommands,
-  activeCommands,
-  createCommands,
-  buildCommands: createCommands,
-  formatUptime
+  plannedCommands, activeCommands, createCommands, buildCommands: createCommands, formatUptime,
+  validPrefix, persistPrefix
 };
