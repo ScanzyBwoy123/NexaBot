@@ -1141,6 +1141,9 @@ function loadWhatsAppWithBaileysMock(options = {}) {
     },
     useMultiFileAuthState: async directory => {
       authDirectories.push(directory);
+      if (typeof options.loadAuthState === 'function') {
+        return options.loadAuthState(directory);
+      }
       return {
         state: authState,
         saveCreds: async () => { saveCredsCount++; }
@@ -1201,6 +1204,56 @@ test('startWhatsApp creates a Baileys socket and exposes pairing code requests',
 
     await client.destroy();
     assert.equal(mock.sockets[0].ended, true);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
+
+test('does not leave a reconnect socket running when shutdown occurs during auth loading', async () => {
+  let authLoadCount = 0;
+  let finishReconnectAuth;
+  const mock = loadWhatsAppWithBaileysMock({
+    loadAuthState: async () => {
+      authLoadCount++;
+      if (authLoadCount === 1) {
+        return {
+          state: { creds: { registered: true }, keys: {} },
+          saveCreds: async () => {}
+        };
+      }
+      return new Promise(resolve => {
+        finishReconnectAuth = () => resolve({
+          state: { creds: { registered: true }, keys: {} },
+          saveCreds: async () => {}
+        });
+      });
+    }
+  });
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-reconnect-stop-test-' + process.pid);
+
+  try {
+    const client = await mock.whatsapp.startWhatsApp({
+      authDir: authRoot,
+      commandEngine: createMockCommandEngine(async () => {})
+    });
+
+    mock.sockets[0].ev.emit('connection.update', {
+      connection: 'close',
+      lastDisconnect: { error: { output: { statusCode: 500 }, message: 'temporary failure' } }
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    assert.equal(authLoadCount, 2);
+    assert.equal(mock.sockets.length, 1);
+
+    await client.destroy();
+    finishReconnectAuth();
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(mock.sockets.length, 2);
+    assert.equal(mock.sockets[1].ended, true);
   } finally {
     mock.cleanup();
     await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
