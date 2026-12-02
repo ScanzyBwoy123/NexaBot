@@ -97,6 +97,7 @@
       </form>
 
       <div class="notice" id="notice" role="status" aria-live="polite"></div>
+      <button id="recoveryButton" type="button" style="display:none; background:#f0b44d; color:#241704">Back up and reset WhatsApp pairing</button>
       <div class="notice" id="pairingCode" role="status" aria-live="polite"
         style="display:none; font-size:22px; font-weight:bold; letter-spacing:2px; text-align:center"></div>
 
@@ -125,6 +126,7 @@
   const pairingForm = document.getElementById('pairingForm');
   const pairingButton = document.getElementById('pairingButton');
   const pairingCode = document.getElementById('pairingCode');
+  const recoveryButton = document.getElementById('recoveryButton');
   let accessToken = null;
   let pairingReady = false;
 
@@ -232,7 +234,46 @@
       pairingButton.disabled = false;
     } catch (error) {
       showNotice(error.message || 'Could not start pairing. Please try again.');
+      if (/could not initialize|logged out|auth/i.test(error.message || '')) {
+        recoveryButton.style.display = 'block';
+      }
       pairingButton.textContent = 'Try again';
+      pairingButton.disabled = false;
+    }
+  });
+
+  recoveryButton.addEventListener('click', async () => {
+    if (!accessToken) {
+      showNotice('Please try Connect my WhatsApp first to create your secure account session.');
+      return;
+    }
+    const confirmed = window.confirm(
+      'NexaBot will first create and verify a backup of your existing WhatsApp credentials, then reset the active pairing session. You will need to link WhatsApp again with a new code. Continue?'
+    );
+    if (!confirmed) return;
+
+    recoveryButton.disabled = true;
+    recoveryButton.textContent = 'Backing up and resetting...';
+    pairingButton.disabled = true;
+    try {
+      showNotice('Backing up the old WhatsApp credentials and starting a fresh pairing session...');
+      await apiRequest('/pairing/reset', accessToken, { confirmReset: true });
+      recoveryButton.style.display = 'none';
+      pairingButton.textContent = 'Preparing your connection...';
+      await waitForPairingReady(accessToken);
+      showNotice('WhatsApp is ready. Requesting your secure pairing code...');
+      const result = await apiRequest('/pairing/request', accessToken);
+      pairingCode.textContent = result.code;
+      pairingCode.style.display = 'block';
+      showNotice('On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter this code.');
+      pairingButton.textContent = 'Request another pairing code';
+    } catch (error) {
+      showNotice(error.message || 'Could not recover the WhatsApp connection.');
+      recoveryButton.style.display = 'block';
+      recoveryButton.disabled = false;
+      recoveryButton.textContent = 'Retry safe WhatsApp pairing reset';
+      pairingButton.textContent = 'Try again';
+    } finally {
       pairingButton.disabled = false;
     }
   });
