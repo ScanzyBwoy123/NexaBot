@@ -34,7 +34,7 @@ const plannedCommands = [
 
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
-  'owner', 'ownerinfo', 'setprefix'
+  'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -148,6 +148,69 @@ function createCommands(options = {}) {
             ? `📇 *NexaBot Owner Contact*\n${options.ownerContact}`
             : 'Owner contact information has not been configured.'
         });
+        break;
+      case 'groupinfo':
+        execute = async ({ isGroup, groupMetadata }) => {
+          if (!isGroup || !groupMetadata) {
+            return { message: 'This command can only be used in a WhatsApp group.' };
+          }
+          const subject = groupMetadata.subject || 'Unnamed group';
+          const description = groupMetadata.desc || 'No group description set.';
+          const participants = Array.isArray(groupMetadata.participants) ? groupMetadata.participants : [];
+          const owner = groupMetadata.owner || 'Not available';
+          return { message: [
+            '👥 *Group Information*',
+            `Name: ${subject}`,
+            `Description: ${description}`,
+            `Members: ${participants.length || groupMetadata.size || 0}`,
+            `Group owner: ${owner}`,
+            `Created: ${groupMetadata.creation ? new Date(groupMetadata.creation * 1000).toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC' : 'Not available'}`
+          ].join('\n') };
+        };
+        break;
+      case 'admins':
+        execute = async ({ isGroup, groupMetadata }) => {
+          if (!isGroup || !groupMetadata) {
+            return { message: 'This command can only be used in a WhatsApp group.' };
+          }
+          const admins = (groupMetadata.participants || [])
+            .filter(participant => participant.admin === 'admin' || participant.admin === 'superadmin');
+          if (!admins.length) return { message: 'No group administrators were found.' };
+          return { message: `🛡️ *Group Administrators*\n${admins.map((participant, index) => {
+            const jid = participant.id || participant.phoneNumber || 'Unknown';
+            const number = jid.split('@')[0].split(':')[0];
+            return `${index + 1}. @${number}`;
+          }).join('\n')}`, mentions: admins.map(participant => participant.id).filter(Boolean) };
+        };
+        break;
+      case 'tagall':
+        execute = async ({ args, isGroup, groupMetadata, isGroupAdmin }) => {
+          if (!isGroup || !groupMetadata) {
+            return { message: 'This command can only be used in a WhatsApp group.' };
+          }
+          if (!isGroupAdmin) return { message: 'Only a group administrator can use .tagall.' };
+          if ((args[0] || '').toLowerCase() !== 'confirm') {
+            return { message: '⚠️ This mentions every group member. To confirm, send .tagall confirm [optional message].' };
+          }
+          const participants = Array.isArray(groupMetadata.participants) ? groupMetadata.participants : [];
+          if (!participants.length) return { message: 'Group member information is unavailable.' };
+          if (participants.length > 100) {
+            return { message: 'For safety, .tagall is limited to groups with 100 members or fewer.' };
+          }
+          const mentionable = participants.filter(participant => typeof participant.id === 'string' && participant.id.includes('@'));
+          if (!mentionable.length) return { message: 'No mentionable group members were found.' };
+          const customText = args.slice(1).join(' ').trim();
+          const lines = mentionable.map(participant => {
+            const number = participant.id.split('@')[0].split(':')[0];
+            return `@${number}`;
+          });
+          return {
+            message: {
+              text: [customText || '📢 Attention everyone!', ...lines].join('\n'),
+              mentions: mentionable.map(participant => participant.id)
+            }
+          };
+        };
         break;
       case 'setprefix':
         execute = async ({ args }) => {
