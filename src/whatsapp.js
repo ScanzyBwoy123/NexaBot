@@ -302,12 +302,32 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       const access = commandEngine.authorizer?.authorize(senderId);
       if (!access || !access.allowed) return;
 
+      const parsedCommand = commandEngine.parse?.(message.body);
+      const isGroup = typeof chatId === 'string' && chatId.endsWith('@g.us');
+      let groupMetadata = null;
+      if (isGroup && parsedCommand && typeof client.groupMetadata === 'function') {
+        try {
+          groupMetadata = await client.groupMetadata(chatId);
+        } catch (error) {
+          handlers.onGroupMetadataError?.(error, chatId);
+        }
+      }
+      const normalizedSender = normalizeBaileysIdentity(senderId);
+      const isGroupAdmin = Boolean(groupMetadata?.participants?.some(participant => {
+        const participantId = normalizeBaileysIdentity(participant.id || participant.phoneNumber);
+        return participantId === normalizedSender &&
+          (participant.admin === 'admin' || participant.admin === 'superadmin');
+      }));
+
       await commandEngine.handle({
         text: message.body,
         senderId,
         originalSenderId: rawSenderId,
         chatId,
         message,
+        isGroup,
+        groupMetadata,
+        isGroupAdmin,
         reply: async response => {
           pendingReplyCount++;
           try {
@@ -315,9 +335,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             if (typeof message.reply === 'function') {
               sentMessage = await message.reply(response);
             } else if (typeof client.sendMessage === 'function') {
+              const payload = typeof response === 'string' ? { text: response } : response;
               sentMessage = await client.sendMessage(
                 chatId,
-                { text: String(response) },
+                payload,
                 { quoted: message.raw }
               );
             } else {
@@ -365,7 +386,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       id: { _serialized: raw.key.id },
       reply: async response => client.sendMessage(
         chatId,
-        { text: String(response) },
+        typeof response === 'string' ? { text: response } : response,
         { quoted: raw }
       )
     };
