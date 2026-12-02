@@ -91,6 +91,47 @@ function extractMessageText(rawMessage) {
   );
 }
 
+async function buildAuthDirectoryManifest(rootDir) {
+  const manifest = [];
+
+  async function visit(directory, relativeDirectory = '') {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    entries.sort((left, right) => left.name.localeCompare(right.name));
+
+    for (const entry of entries) {
+      const relativePath = relativeDirectory
+        ? path.join(relativeDirectory, entry.name)
+        : entry.name;
+      const absolutePath = path.join(directory, entry.name);
+      const stats = await fs.promises.lstat(absolutePath);
+
+      if (stats.isDirectory()) {
+        manifest.push({ path: relativePath, type: 'directory' });
+        await visit(absolutePath, relativePath);
+      } else if (stats.isFile()) {
+        const bytes = await fs.promises.readFile(absolutePath);
+        manifest.push({
+          path: relativePath,
+          type: 'file',
+          size: stats.size,
+          sha256: crypto.createHash('sha256').update(bytes).digest('hex')
+        });
+      } else if (stats.isSymbolicLink()) {
+        manifest.push({
+          path: relativePath,
+          type: 'symlink',
+          target: await fs.promises.readlink(absolutePath)
+        });
+      } else {
+        throw new Error(`Unsupported file type in WhatsApp credentials: ${relativePath}`);
+      }
+    }
+  }
+
+  await visit(rootDir);
+  return manifest;
+}
+
 async function createWhatsAppClient(options = {}) {
   const authDir = path.resolve(
     options.authDir ||
@@ -125,11 +166,11 @@ async function createWhatsAppClient(options = {}) {
         force: false
       });
 
-      const [originalEntries, backupEntries] = await Promise.all([
-        fs.promises.readdir(baileysAuthDir),
-        fs.promises.readdir(backupDir)
+      const [originalManifest, backupManifest] = await Promise.all([
+        buildAuthDirectoryManifest(baileysAuthDir),
+        buildAuthDirectoryManifest(backupDir)
       ]);
-      if (originalEntries.length !== backupEntries.length) {
+      if (JSON.stringify(originalManifest) !== JSON.stringify(backupManifest)) {
         throw new Error('Baileys credential backup verification failed; original credentials were preserved.');
       }
 
