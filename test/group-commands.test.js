@@ -112,3 +112,44 @@ test('.tagall refuses groups larger than 100 members', async () => {
   });
   assert.match(reply, /limited to groups with 100 members or fewer/);
 });
+
+test('Baileys handler fetches group metadata and sends real mentions', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const engine = createGroupEngine();
+  const ev = new EventEmitter();
+  let metadataRequestedFor;
+  let sent;
+  const client = {
+    ev,
+    user: { id: '233240000099@s.whatsapp.net' },
+    groupMetadata: async groupId => {
+      metadataRequestedFor = groupId;
+      return groupMetadata;
+    },
+    sendMessage: async (...args) => {
+      sent = args;
+      return { key: { id: 'group-command-reply' } };
+    }
+  };
+  registerMessageHandler(client, engine);
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '120363000000000001@g.us',
+        participant: '233240000001:4@s.whatsapp.net',
+        participantPn: '233240000001@s.whatsapp.net',
+        fromMe: false,
+        id: 'group-command'
+      },
+      message: { conversation: '.tagall confirm Test notice' }
+    }]
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(metadataRequestedFor, '120363000000000001@g.us');
+  assert.equal(sent[0], '120363000000000001@g.us');
+  assert.deepEqual(sent[1].mentions, groupMetadata.participants.map(item => item.id));
+  assert.match(sent[1].text, /Test notice/);
+});
