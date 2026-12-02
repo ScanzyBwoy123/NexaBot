@@ -227,8 +227,8 @@ function createRequestHandler(options = {}) {
     commandEngine
   });
 
-  // WhatsApp/Chromium initialization can take a long time. Keep the HTTP
-  // request responsive while the session manager tracks startup in background.
+  // WhatsApp socket startup can take a moment. Keep the HTTP request
+  // responsive while the session manager tracks startup in the background.
   startPromise.catch(error => {
     console.error('[Session] Background startup failed:', {
       accountId: account.id,
@@ -360,8 +360,9 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        sendJson(201, {
+        sendJson(result.existing ? 200 : 201, {
           success: true,
+          existing: Boolean(result.existing),
           account: result.account
         });
         return;

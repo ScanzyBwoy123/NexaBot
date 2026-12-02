@@ -1962,6 +1962,14 @@ test('registration rejects duplicate phone numbers', async () => {
     select() {
       return this;
     },
+    eq() {
+      return {
+        maybeSingle: async () => ({
+          data: null,
+          error: null
+        })
+      };
+    },
     single: async () => ({
       data: null,
       error: {
@@ -2020,6 +2028,107 @@ test('registration rejects duplicate phone numbers', async () => {
     }
   }
 });
+test('registration safely resumes an existing account owned by the authenticated user', async () => {
+  const previousSetting = process.env.ENABLE_PUBLIC_REGISTRATION;
+  process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
+
+  const existingAccount = {
+    id: 'existing-account-123',
+    phoneNumber: '233241234567',
+    status: 'pairing_pending'
+  };
+  let lookupUserId;
+  let insertCount = 0;
+
+  const supabase = {
+    auth: {
+      getUser: async () => ({
+        data: { user: { id: 'test-user-123' } },
+        error: null
+      })
+    },
+    schema(schemaName) {
+      assert.equal(schemaName, 'nexabot');
+      return this;
+    },
+    from(tableName) {
+      assert.equal(tableName, 'accounts');
+      return {
+        insert() {
+          insertCount += 1;
+          return this;
+        },
+        select() {
+          return this;
+        },
+        single: async () => ({
+          data: null,
+          error: { code: '23505', message: 'Duplicate key' }
+        }),
+        eq(column, value) {
+          assert.equal(column, 'auth_user_id');
+          lookupUserId = value;
+          return {
+            maybeSingle: async () => ({
+              data: {
+                id: existingAccount.id,
+                phone_e164: existingAccount.phoneNumber,
+                account_status: existingAccount.status
+              },
+              error: null
+            })
+          };
+        }
+      };
+    }
+  };
+
+  const handler = createRequestHandler({ supabase });
+  let statusCode;
+  let responseBody;
+
+  const { Readable } = require('node:stream');
+  const req = Readable.from([
+    JSON.stringify({ phoneNumber: '+233 24 123 4567' })
+  ]);
+  req.method = 'POST';
+  req.url = '/accounts/register';
+  req.headers = {
+    authorization: 'Bearer test-access-token'
+  };
+
+  const res = {
+    headersSent: false,
+    writeHead(status, headers) {
+      statusCode = status;
+      this.headers = headers;
+      this.headersSent = true;
+    },
+    end(body) {
+      responseBody = body;
+    }
+  };
+
+  try {
+    await handler(req, res);
+    const data = JSON.parse(responseBody);
+
+    assert.equal(statusCode, 200);
+    assert.equal(data.success, true);
+    assert.equal(data.existing, true);
+    assert.deepEqual(data.account, existingAccount);
+    assert.equal(lookupUserId, 'test-user-123');
+    assert.equal(insertCount, 1);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+  } finally {
+    if (previousSetting === undefined) {
+      delete process.env.ENABLE_PUBLIC_REGISTRATION;
+    } else {
+      process.env.ENABLE_PUBLIC_REGISTRATION = previousSetting;
+    }
+  }
+});
+
 test('registration rejects invalid phone numbers with 400', async () => {
   const previousSetting = process.env.ENABLE_PUBLIC_REGISTRATION;
   process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
@@ -2302,7 +2411,6 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
 
   let requestedAccountId;
   let requestedPhoneNumber;
-  let requestedIsMobile;
 
   const supabase = {
     auth: {
@@ -2357,9 +2465,8 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
       requestedAccountId = accountId;
 
       return {
-        requestPairingCode: async (phoneNumber, isMobile) => {
+        requestPairingCode: async phoneNumber => {
           requestedPhoneNumber = phoneNumber;
-          requestedIsMobile = isMobile;
           return '87654321';
         }
       };
@@ -2405,8 +2512,112 @@ test('pairing endpoint verifies supplied Supabase access tokens', async () => {
   assert.equal(result.code, '87654321');
   assert.equal(requestedAccountId, 'account-uuid-1');
   assert.equal(requestedPhoneNumber, '233241234567');
-  assert.equal(requestedIsMobile, true);
 });
+test('authenticated session start flows through readiness to a Baileys pairing code', async () => {
+  const { Readable } = require('node:stream');
+  const { createSessionManager } = require('../src/session-manager');
+
+  const account = {
+    id: '11111111-1111-4111-8111-111111111111',
+    phoneNumber: '233241234567',
+    status: 'pairing_pending'
+  };
+  let pairingPhoneNumber;
+  let pairingRequests = 0;
+
+  const supabase = {
+    auth: {
+      getUser: async token => ({
+        data: token === 'valid-access-token'
+          ? { user: { id: 'authenticated-user-1' } }
+          : { user: null },
+        error: null
+      })
+    },
+    schema: () => ({
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: {
+                id: account.id,
+                phone_e164: account.phoneNumber,
+                account_status: account.status
+              },
+              error: null
+            })
+          })
+        })
+      })
+    })
+  };
+
+  const sessionManager = createSessionManager({
+    authRootDir: '/tmp/nexabot-pairing-flow-test',
+    startWhatsApp: async options => ({
+      async requestPairingCode(phoneNumber) {
+        pairingRequests += 1;
+        pairingPhoneNumber = phoneNumber;
+        options.onCode?.('87654321');
+        return '87654321';
+      },
+      async destroy() {}
+    })
+  });
+
+  const handler = createRequestHandler({
+    supabase,
+    sessionManager,
+    createCommandEngine: () => ({
+      handle: async () => {},
+      authorizer: { authorize: () => ({ allowed: true }) }
+    })
+  });
+
+  const sendRequest = async (url, method = 'POST') => {
+    const req = Readable.from(['{}']);
+    req.method = method;
+    req.url = url;
+    req.headers = { authorization: 'Bearer valid-access-token' };
+
+    let statusCode;
+    let responseBody;
+    const res = {
+      headersSent: false,
+      writeHead(status, headers) {
+        statusCode = status;
+        this.headers = headers;
+        this.headersSent = true;
+      },
+      end(body) {
+        responseBody = body;
+      }
+    };
+
+    await handler(req, res);
+    return { statusCode, body: JSON.parse(responseBody), headers: res.headers };
+  };
+
+  const startResponse = await sendRequest('/session/start');
+  assert.equal(startResponse.statusCode, 202);
+  assert.equal(startResponse.body.success, true);
+
+  // The endpoint deliberately responds while the WhatsApp socket starts.
+  await new Promise(resolve => setImmediate(resolve));
+
+  const session = sessionManager.getSession(account.id);
+  assert.equal(session.pairingReady, true);
+
+  const pairingResponse = await sendRequest('/pairing/request');
+  assert.equal(pairingResponse.statusCode, 200);
+  assert.equal(pairingResponse.body.success, true);
+  assert.equal(pairingResponse.body.code, '87654321');
+  assert.equal(pairingPhoneNumber, account.phoneNumber);
+  assert.equal(pairingRequests, 1);
+
+  await sessionManager.stopSession(account.id);
+});
+
 test('session start rejects unauthenticated requests', async () => {
   const { Readable } = require('node:stream');
   let sessionStarted = false;
