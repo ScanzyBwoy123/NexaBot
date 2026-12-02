@@ -2229,3 +2229,106 @@ test('Chromium lock diagnostics safely handles missing or invalid targets', () =
   assert.equal(parseChromiumLockOwnerPid(undefined), null);
   assert.equal(parseChromiumLockOwnerPid('hostname-without-pid'), null);
 });
+
+
+test('Baileys messages.upsert forwards private and group messages to the command engine', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const ev = new EventEmitter();
+  const received = [];
+  const client = {
+    ev,
+    user: { id: '233241234567:2@s.whatsapp.net' },
+    sendMessage: async () => ({ key: { id: 'sent-id' } })
+  };
+  registerMessageHandler(client, createMockCommandEngine(async data => {
+    received.push(data);
+  }));
+
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '233240001111@s.whatsapp.net',
+        participant: undefined,
+        fromMe: false,
+        id: 'incoming-1'
+      },
+      message: { conversation: '.ping' }
+    }]
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(received.length, 1);
+  assert.equal(received[0].senderId, '233240001111@c.us');
+  assert.equal(received[0].text, '.ping');
+});
+
+test('Baileys group messages use the participant identity and unwrap ephemeral text', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const ev = new EventEmitter();
+  let received;
+  const client = {
+    ev,
+    user: { id: '233241234567:2@s.whatsapp.net' },
+    sendMessage: async () => ({ key: { id: 'sent-id' } })
+  };
+  registerMessageHandler(client, createMockCommandEngine(async data => {
+    received = data;
+  }));
+
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '120363000000000000@g.us',
+        participant: '233240009999:4@s.whatsapp.net',
+        fromMe: false,
+        id: 'group-1'
+      },
+      message: {
+        ephemeralMessage: {
+          message: {
+            extendedTextMessage: { text: '.menu' }
+          }
+        }
+      }
+    }]
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(received.senderId, '233240009999@c.us');
+  assert.equal(received.chatId, '120363000000000000@g.us');
+});
+
+test('Baileys reply sends quoted text through the socket', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const ev = new EventEmitter();
+  let received;
+  let sent;
+  const client = {
+    ev,
+    user: { id: '233241234567@s.whatsapp.net' },
+    sendMessage: async (...args) => {
+      sent = args;
+      return { key: { id: 'reply-1' } };
+    }
+  };
+  registerMessageHandler(client, createMockCommandEngine(async data => {
+    received = data;
+  }));
+
+  const raw = {
+    key: { remoteJid: '233240001111@s.whatsapp.net', fromMe: false, id: 'incoming-2' },
+    message: { conversation: '.ping' }
+  };
+  ev.emit('messages.upsert', { type: 'notify', messages: [raw] });
+  await new Promise(resolve => setImmediate(resolve));
+  await received.reply('Pong!');
+
+  assert.equal(sent[0], '233240001111@s.whatsapp.net');
+  assert.deepEqual(sent[1], { text: 'Pong!' });
+  assert.equal(sent[2].quoted, raw);
+});
