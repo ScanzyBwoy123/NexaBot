@@ -68,6 +68,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
   const originalLoad = Module._load;
   let capturedOptions;
   let authDirectory;
+  const testAuthRoot = path.join(require('node:os').tmpdir(), 'nexabot-baileys-test-' + process.pid);
   const { EventEmitter } = require('node:events');
   const socket = { ev: new EventEmitter() };
 
@@ -98,14 +99,14 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
     delete require.cache[modulePath];
     const { createWhatsAppClient } = require('../src/whatsapp');
     const client = await createWhatsAppClient({
-      authDir: '.test-nexabot-auth',
+      authDir: testAuthRoot,
       clientId: 'nexabot-test'
     });
 
     assert.equal(client, socket);
     assert.equal(
       authDirectory,
-      path.join(path.resolve('.test-nexabot-auth'), 'baileys')
+      path.join(testAuthRoot, 'baileys')
     );
     assert.equal(capturedOptions.printQRInTerminal, false);
     assert.equal(capturedOptions.markOnlineOnConnect, false);
@@ -113,6 +114,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
     assert.ok(capturedOptions.auth.creds);
   } finally {
     Module._load = originalLoad;
+    await require('node:fs').promises.rm(testAuthRoot, { recursive: true, force: true });
     delete require.cache[require.resolve('../src/whatsapp')];
   }
 });
