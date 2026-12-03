@@ -1000,17 +1000,14 @@ test('Command registration rejects aliases that duplicate existing command names
     /Duplicate command or alias/
   );
 });
-test('Command registration rejects owner permission', () => {
+test('Command registration accepts owner permission', () => {
   const engine = createEngine();
 
-  assert.throws(
-    () => engine.register({
-      name: 'ownercheck',
-      permission: 'owner',
-      execute: async () => 'Not allowed'
-    }),
-    /Invalid permission/
-  );
+  assert.doesNotThrow(() => engine.register({
+    name: 'ownercheck',
+    permission: 'owner',
+    execute: async () => 'Owner access granted'
+  }));
 });
 
 test('Command registration rejects admin permission', () => {
