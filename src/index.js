@@ -19,7 +19,7 @@ function createNexaBot(options = {}) {
   const developerIds = options.developerIds ??
     (process.env.DEVELOPER_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
   const deployerId = options.deployerId ?? process.env.DEPLOYER_ID ?? '';
-  const ownerId = options.ownerId ?? process.env.OWNER_ID ?? '';
+  const ownerId = options.ownerId ?? process.env.OWNER_ID ?? '233554279349';
 
   const savedPrefix = readSavedPrefix(options.settingsFile);
   const initialPrefix = options.prefix ?? savedPrefix ?? process.env.COMMAND_PREFIX ?? '.';
@@ -28,8 +28,8 @@ function createNexaBot(options = {}) {
   const commands = buildCommands({
     prefix: initialPrefix,
     settingsFile: options.settingsFile,
-    ownerName: options.ownerName ?? process.env.NEXABOT_OWNER_NAME ?? '',
-    ownerContact: options.ownerContact ?? process.env.NEXABOT_OWNER_CONTACT ?? '',
+    ownerName: options.ownerName ?? process.env.NEXABOT_OWNER_NAME ?? 'Junior Dangote',
+    ownerContact: options.ownerContact ?? process.env.NEXABOT_OWNER_CONTACT ?? 'Email: herokujunior1@gmail.com\nWhatsApp: +233 55 427 9349',
     onPrefixChange: prefix => {
       if (engine) engine.prefix = prefix;
     }

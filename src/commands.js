@@ -19,7 +19,11 @@ const plannedCommands = [
   ['pair', 'Pair a WhatsApp account.', 'deployer'],
   ['restart', 'Restart the bot service.', 'deployer'],
   ['settings', 'Show account settings.', 'deployer'],
-  ['mission', 'Show the NexaBot mission.', 'deployer'],
+  ['mission', 'Show the NexaBot mission and vision.', 'deployer'],
+  ['about', 'Explain NexaBot purpose and vision.', 'deployer'],
+  ['support', 'Show official support contacts.', 'deployer'],
+  ['privacy', 'Explain privacy and data-handling guidance.', 'deployer'],
+  ['terms', 'Show responsible-use guidelines.', 'deployer'],
   ['owner', 'Show configured owner information.', 'deployer'],
   ['menu', 'Display available commands.', 'deployer'],
   ['ping', 'Check command-engine responsiveness.', 'deployer'],
@@ -36,7 +40,7 @@ const plannedCommands = [
 ];
 
 const activeCommands = new Set([
-  'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
+  'bot', 'settings', 'mission', 'about', 'support', 'privacy', 'terms', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
   'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'antidelete', 'abuse'
 ]);
@@ -209,23 +213,54 @@ function createCommands(options = {}) {
         execute = async () => ({ message: '🤖 *NexaBot*\nWhatsApp automation platform. Core command engine is online.' });
         break;
       case 'mission':
-        execute = async () => ({ message: '🎯 *NexaBot Mission*\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
+        execute = async () => ({ message: '🎯 *NexaBot Mission*\nBuild reliable, accessible and responsible WhatsApp automation that helps individuals and communities manage everyday tasks more efficiently.' });
         break;
+      case 'about':
+        execute = async () => ({ message: [
+          '🤖 *About NexaBot*',
+          'NexaBot is a WhatsApp automation assistant developed and operated by Junior Dangote.',
+          'It provides useful commands, account tools and group-management features.',
+          'Use .menu to see available commands and .support for help.'
+        ].join('\n') });
+        break;
+      case 'support':
+        execute = async () => ({ message: [
+          '🛟 *NexaBot Support*',
+          'Email: herokujunior1@gmail.com',
+          'WhatsApp: +233 55 427 9349',
+          '',
+          'To report a problem, use .report followed by a clear description. Never send passwords, WhatsApp verification codes, QR codes, pairing codes or session credentials.'
+        ].join('\n') });
+        break;
+      case 'privacy':
+        execute = async () => ({ message: [
+          '🔒 *NexaBot Privacy Guidance*',
+          'NexaBot processes messages and account information needed to execute commands and operate connected WhatsApp sessions. Some features may temporarily process message or group details.',
+          'Data storage and retention depend on the deployed service configuration and enabled features. A submitted .report is forwarded privately to the owner with your WhatsApp sender ID, chat identifier, report text and submission time. Do not send passwords, payment details, verification codes or other sensitive information.',
+          'For privacy questions or data-handling requests, contact herokujunior1@gmail.com.'
+        ].join('\n') });
+        break;
+      case 'terms':
+        execute = async () => ({ message: [
+          '📋 *NexaBot Responsible Use*',
+          'Use NexaBot lawfully and respectfully, and follow WhatsApp terms and group rules.',
+          'Do not use automation to spam, harass, impersonate others or distribute harmful content.',
+          'Get appropriate permission before enabling automation or using group-wide mentions. Group-wide mentions require administrator permission and explicit confirmation.',
+          'The operator may restrict features to protect users and the service. For support, use .support.'
+        ].join('\n') });
+        break;
+
       case 'settings':
         execute = async () => ({ message: `⚙️ *NexaBot Settings*\nCommand prefix: ${getPrefix()}\nYour WhatsApp session is managed separately from other customer sessions.` });
         break;
       case 'owner':
         execute = async () => ({
-          message: options.ownerName
-            ? `👤 *NexaBot Owner*\n${options.ownerName}`
-            : 'Owner display information has not been configured.'
+          message: '👤 *NexaBot Owner & Developer*\n' + (options.ownerName || 'Junior Dangote') + '\nOrganisation: Junior Dangote\nUse .ownerinfo or .support for official contact details.'
         });
         break;
       case 'ownerinfo':
         execute = async () => ({
-          message: options.ownerContact
-            ? `📇 *NexaBot Owner Contact*\n${options.ownerContact}`
-            : 'Owner contact information has not been configured.'
+          message: '📇 *NexaBot Official Contact*\n' + (options.ownerContact || 'Email: herokujunior1@gmail.com\nWhatsApp: +233 55 427 9349')
         });
         break;
       case 'groupinfo':
@@ -298,7 +333,11 @@ function createCommands(options = {}) {
         execute = async ({ args, senderId, chatId, isGroup, sendOwnerReport }) => {
           const reportText = args.join(' ').trim();
           if (!reportText) {
-            return { message: `Usage: ${getPrefix()}report <describe the problem>` };
+            return { message: [
+              `Usage: ${getPrefix()}report <describe the problem>`,
+              'Include the command used, what you expected, what happened, and the approximate time. A screenshot may help.',
+              'Never include passwords, WhatsApp verification codes, QR or pairing codes, session credentials, or private keys.'
+            ].join('\n') };
           }
           if (reportText.length > 1000) {
             return { message: 'Reports are limited to 1000 characters.' };

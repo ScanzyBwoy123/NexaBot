@@ -153,3 +153,157 @@ test('Baileys handler fetches group metadata and sends real mentions', async () 
   assert.deepEqual(sent[1].mentions, groupMetadata.participants.map(item => item.id));
   assert.match(sent[1].text, /Test notice/);
 });
+
+test('Baileys admin check recognises a sender phone number matching a participant LID', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const engine = createGroupEngine();
+  const ev = new EventEmitter();
+  const mapping = {
+    lid: '123456789012345@lid',
+    pn: '233240000001@s.whatsapp.net'
+  };
+  let sent;
+  const client = {
+    ev,
+    user: { id: '233240000099@s.whatsapp.net' },
+    getContactLidAndPhone: async ids => ids[0] === mapping.lid || ids[0] === mapping.pn ||
+      ids[0] === '233240000001@c.us' ? [mapping] : [],
+    groupMetadata: async () => ({
+      ...groupMetadata,
+      participants: [
+        { id: mapping.lid, admin: 'superadmin' },
+        { id: '233240000003@s.whatsapp.net', admin: null }
+      ]
+    }),
+    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-lid-phone' } }; }
+  };
+  registerMessageHandler(client, engine);
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '120363000000000001@g.us',
+        participant: mapping.lid,
+        participantPn: mapping.pn,
+        fromMe: false,
+        id: 'tagall-phone-sender'
+      },
+      message: { conversation: '.tagall confirm Identity check' }
+    }]
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent?.[0], '120363000000000001@g.us');
+  assert.match(sent?.[1]?.text || '', /Identity check/);
+});
+
+test('Baileys admin check recognises a sender LID matching a participant phone number', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const engine = createGroupEngine();
+  const ev = new EventEmitter();
+  const mapping = {
+    lid: '123456789012345@lid',
+    pn: '233240000001@s.whatsapp.net'
+  };
+  let sent;
+  const client = {
+    ev,
+    user: { id: '233240000099@s.whatsapp.net' },
+    getContactLidAndPhone: async ids => ids[0] === mapping.lid || ids[0] === mapping.pn ||
+      ids[0] === '233240000001@c.us' ? [mapping] : [],
+    groupMetadata: async () => ({
+      ...groupMetadata,
+      participants: [
+        { id: mapping.pn, admin: 'superadmin' },
+        { id: '233240000003@s.whatsapp.net', admin: null }
+      ]
+    }),
+    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-lid-phone-reverse' } }; }
+  };
+  registerMessageHandler(client, engine);
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '120363000000000001@g.us',
+        participant: mapping.lid,
+        fromMe: false,
+        id: 'tagall-lid-sender'
+      },
+      message: { conversation: '.tagall confirm Reverse identity check' }
+    }]
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent?.[0], '120363000000000001@g.us');
+  assert.match(sent?.[1]?.text || '', /Reverse identity check/);
+});
+
+test('Baileys admin check still rejects a mapped non-administrator', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const engine = createGroupEngine();
+  const ev = new EventEmitter();
+  const mapping = {
+    lid: '123456789012345@lid',
+    pn: '233240000001@s.whatsapp.net'
+  };
+  let sent;
+  const client = {
+    ev,
+    user: { id: '233240000099@s.whatsapp.net' },
+    getContactLidAndPhone: async ids => ids[0] === mapping.lid || ids[0] === mapping.pn ||
+      ids[0] === '233240000001@c.us' ? [mapping] : [],
+    groupMetadata: async () => ({
+      ...groupMetadata,
+      participants: [
+        { id: mapping.lid, admin: null },
+        { id: '233240000002@s.whatsapp.net', admin: 'admin' }
+      ]
+    }),
+    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-non-admin' } }; }
+  };
+  registerMessageHandler(client, engine);
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '120363000000000001@g.us',
+        participant: mapping.lid,
+        participantPn: mapping.pn,
+        fromMe: false,
+        id: 'tagall-non-admin-sender'
+      },
+      message: { conversation: '.tagall confirm Must stay blocked' }
+    }]
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(sent?.[1]?.text || '', /Only a group administrator/);
+});
+
+
+test('.owner and .ownerinfo publish Junior Dangote contact details', async () => {
+  const engine = createGroupEngine();
+  let ownerReply;
+  let contactReply;
+  await engine.handle({ text: '.owner', senderId: '233240000001', reply: async message => { ownerReply = message; } });
+  await engine.handle({ text: '.ownerinfo', senderId: '233240000001', reply: async message => { contactReply = message; } });
+  assert.match(ownerReply, /Junior Dangote/);
+  assert.match(contactReply, /herokujunior1@gmail\.com/);
+  assert.match(contactReply, /\+233 55 427 9349/);
+});
+
+test('.about, .support, .privacy and .terms provide public bot guidance', async () => {
+  const engine = createGroupEngine();
+  const replies = {};
+  for (const command of ['about', 'support', 'privacy', 'terms']) {
+    await engine.handle({ text: '.' + command, senderId: '233240000001', reply: async message => { replies[command] = message; } });
+  }
+  assert.match(replies.about, /WhatsApp automation assistant/);
+  assert.match(replies.support, /herokujunior1@gmail\.com/);
+  assert.match(replies.privacy, /retention depend/);
+  assert.match(replies.terms, /spam/);
+});
