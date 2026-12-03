@@ -203,7 +203,7 @@ const sender = access.sender;
 const isDeveloper = access.isDeveloper;
 const isOwner = access.isOwner;
 
-// Developer has full access to every command.
+// Owner-level commands are restricted to the configured Owner.
 if (command.permission === 'owner' && !isOwner) {
   await send('This command is restricted to the NexaBot owner.');
   return { handled: true, ok: false, code: 'OWNER_ONLY' };
