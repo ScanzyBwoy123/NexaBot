@@ -1618,7 +1618,7 @@ test('Baileys group messages use the participant identity and unwrap ephemeral t
   assert.equal(received.chatId, '120363000000000000@g.us');
 });
 
-test('Baileys reply sends quoted text through the socket', async () => {
+test('Baileys reply sends standalone text without quoted message context', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
   const ev = new EventEmitter();
@@ -1646,5 +1646,5 @@ test('Baileys reply sends quoted text through the socket', async () => {
 
   assert.equal(sent[0], '233241234567@s.whatsapp.net');
   assert.deepEqual(sent[1], { text: 'Pong!' });
-  assert.equal(sent[2].quoted, raw);
+  assert.equal(sent.length, 2);
 });
