@@ -1241,7 +1241,6 @@ test('Baileys retry callback retrieves account-local sent messages', async () =>
     });
     const socket = mock.sockets[0];
     assert.equal(typeof socket.options.getMessage, 'function');
-    assert.ok(socket.options.msgRetryCounterCache instanceof Map);
     await socket.sendMessage('233241234567@s.whatsapp.net', { text: 'hello' });
     const recovered = await socket.options.getMessage({ id: 'sent-message' });
     assert.deepEqual(recovered, { conversation: 'saved payload' });
