@@ -49,6 +49,7 @@ test('clear removes only the requesting account cooldown entries', async () => {
   let now = 1000;
   const engine = createNexaBot({
     ownerId: '233554279349',
+    developerIds: ['233200000002'],
     now: () => now
   });
   engine.register({
