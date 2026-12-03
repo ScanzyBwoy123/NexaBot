@@ -165,7 +165,8 @@ function createRetryMessageStore(directory, options = {}) {
   async function persist() {
     const data = JSON.stringify([...entries.values()]);
     const temporaryPath = filePath + '.tmp';
-    writeQueue = writeQueue.then(async () => {
+    // A failed disk write must not permanently poison the queue.
+    writeQueue = writeQueue.catch(() => {}).then(async () => {
       await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
       await fs.promises.writeFile(temporaryPath, data, { mode: 0o600 });
       await fs.promises.rename(temporaryPath, filePath);
