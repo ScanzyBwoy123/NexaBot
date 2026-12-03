@@ -11,7 +11,8 @@ const {
   Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
-const { createIdentityResolver } = require('./core/identityResolver');\nconst { readStatusAutomationSettings } = require('./status-automation');
+const { createIdentityResolver } = require('./core/identityResolver');
+const { readStatusAutomationSettings } = require('./status-automation');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -255,7 +256,8 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const suppressedMessageIds = new Set();
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
-  const bufferedOutgoingMessages = [];\n  const processedStatusIds = new Set();
+  const bufferedOutgoingMessages = [];
+  const processedStatusIds = new Set();
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -478,7 +480,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     client.ev.on('messages.upsert', event => {
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
-      for (const message of event?.messages || []) {\n        if (message?.key?.remoteJid === 'status@broadcast') {\n          void handleStatusMessage(message);\n          continue;\n        }\n        handleBaileysMessage(message);\n      }
+      for (const message of event?.messages || []) {
+        if (message?.key?.remoteJid === 'status@broadcast') {\n          void handleStatusMessage(message);
+          continue;
+        }
+        handleBaileysMessage(message);
+      }
     });
   } else {
     // Return the processing promise so callers and tests can await completion.
