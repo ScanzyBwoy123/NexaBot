@@ -1,0 +1,282 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080d19">
+  <title>NexaBot | WhatsApp Pairing</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Arial, sans-serif;
+      background: radial-gradient(circle at top, #17294a, #080d19 65%);
+      color: #f4f7ff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+    }
+    .container { width: 100%; max-width: 460px; }
+    .brand { text-align: center; margin-bottom: 28px; }
+    .logo {
+      width: 66px; height: 66px; margin: auto auto 14px;
+      display: grid; place-items: center;
+      background: #163d35; border: 1px solid #25d6a0;
+      border-radius: 20px; font-size: 30px;
+    }
+    h1 { margin: 0; font-size: 30px; }
+    .subtitle { color: #9eacc4; margin-top: 9px; }
+    .panel {
+      background: rgba(18, 29, 49, .96);
+      border: 1px solid #293b58;
+      border-radius: 20px;
+      padding: 26px;
+      box-shadow: 0 20px 60px #0006;
+    }
+    h2 { font-size: 21px; margin: 0 0 10px; }
+    .description { color: #aab7cc; line-height: 1.6; font-size: 14px; }
+    label { display: block; margin: 22px 0 9px; font-size: 14px; }
+    input {
+      width: 100%; padding: 15px;
+      border-radius: 11px; border: 1px solid #405474;
+      background: #0b1425; color: white; font-size: 16px;
+      outline: none;
+    }
+    input:focus { border-color: #25d6a0; }
+    button {
+      width: 100%; margin-top: 17px; padding: 15px;
+      border: 0; border-radius: 11px;
+      background: #20c997; color: #061b16;
+      font-size: 16px; font-weight: bold;
+      cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .notice {
+      display: none; margin-top: 17px; padding: 13px;
+      border-radius: 10px; font-size: 14px; line-height: 1.5;
+      background: #102b27; color: #8ff0ce;
+    }
+    .steps {
+      margin-top: 22px; padding-top: 18px;
+      border-top: 1px solid #293b58;
+      color: #aab7cc; font-size: 13px; line-height: 1.8;
+    }
+    .footer { text-align: center; color: #71819c; font-size: 12px; margin-top: 22px; }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="brand">
+      <div class="logo">⚡</div>
+      <h1>NexaBot</h1>
+      <div class="subtitle">Connect your WhatsApp account</div>
+    </header>
+
+    <section class="panel">
+      <h2>WhatsApp Pairing</h2>
+      <p class="description">
+        Enter your WhatsApp number with its country code to begin the
+        account connection process.
+      </p>
+      <form id="pairingForm">
+        <label for="phoneNumber">Your WhatsApp phone number</label>
+        <input
+          id="phoneNumber"
+          type="tel"
+          placeholder="+233 24 123 4567"
+          autocomplete="tel"
+          inputmode="tel"
+          required
+        >
+        <button id="pairingButton" type="submit">
+          Connect my WhatsApp
+        </button>
+      </form>
+
+      <div class="notice" id="notice" role="status" aria-live="polite"></div>
+      <button id="recoveryButton" type="button" style="display:none; background:#f0b44d; color:#241704">Back up and reset WhatsApp pairing</button>
+      <div class="notice" id="pairingCode" role="status" aria-live="polite"
+        style="display:none; font-size:22px; font-weight:bold; letter-spacing:2px; text-align:center"></div>
+
+      <div class="steps">
+        <strong>How pairing will work</strong><br>
+        1. Enter your WhatsApp number.<br>
+        2. Request your secure pairing code.<br>
+        3. Open WhatsApp on your phone.<br>
+        4. Go to Linked devices → Link a device.<br>
+        5. Select Link with phone number instead.
+      </div>
+    </section>
+
+    <footer class="footer">
+      NexaBot · Secure WhatsApp connection
+    </footer>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>  
+  <script>
+  const SUPABASE_URL = 'https://dchmgbhywyvprnhcjuma.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_Z7IAXc3Mcot4omAC6Al5EQ_7FR2vk99';
+  const NEXABOT_API = 'https://p01--nexabot--6tbybh762pv4.code.run';
+
+  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const notice = document.getElementById('notice');
+  const pairingForm = document.getElementById('pairingForm');
+  const pairingButton = document.getElementById('pairingButton');
+  const pairingCode = document.getElementById('pairingCode');
+  const recoveryButton = document.getElementById('recoveryButton');
+  let accessToken = null;
+  let pairingReady = false;
+
+  function showNotice(message) {
+    notice.textContent = message;
+    notice.style.display = 'block';
+  }
+
+  async function apiRequest(path, token, body = {}) {
+    const response = await fetch(`${NEXABOT_API}${path}`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(body),
+      cache: 'no-store'
+    });
+    const result = await response.json();
+    if (!response.ok || !result.success) {
+      throw new Error(result.error || 'The request could not be completed.');
+    }
+    return result;
+  }
+
+  async function waitForPairingReady(token) {
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      const response = await fetch(`${NEXABOT_API}/session/status`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+        cache: 'no-store'
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(result.error || 'Could not check WhatsApp session status.');
+      }
+      if (result.session?.pairingReady) {
+        pairingReady = true;
+        return;
+      }
+      if (['auth_failed', 'disconnected'].includes(result.session?.status)) {
+        throw new Error('WhatsApp could not initialize. Please try again later.');
+      }
+      showNotice('Starting the WhatsApp connection service. Please keep this page open...');
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    throw new Error('WhatsApp is taking longer than expected to initialize. Please try again later.');
+  }
+
+  pairingForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const phoneNumber = document.getElementById('phoneNumber').value.trim();
+    pairingButton.disabled = true;
+    pairingButton.textContent = 'Preparing your connection...';
+    pairingCode.style.display = 'none';
+    pairingReady = false;
+
+    try {
+      // An anonymous Supabase identity replaces the visible email/password login.
+      const current = await supabaseClient.auth.getSession();
+      if (current.error) throw current.error;
+      let session = current.data.session;
+      if (!session) {
+        const { data, error } = await supabaseClient.auth.signInAnonymously();
+        if (error) throw new Error(
+          'Public pairing is not enabled yet. Please contact the NexaBot administrator.'
+        );
+        session = data.session;
+      }
+      accessToken = session?.access_token;
+      if (!accessToken) throw new Error('Could not create a secure pairing session.');
+
+      // Reuse an account created by an earlier attempt. This makes retries
+      // safe if Chromium startup or pairing-code generation previously failed.
+      const statusResponse = await fetch(`${NEXABOT_API}/session/status`, {
+        headers: { 'Authorization': `Bearer ${accessToken}` },
+        cache: 'no-store'
+      });
+
+      if (statusResponse.status === 404) {
+        showNotice('Creating your NexaBot account...');
+        await apiRequest('/accounts/register', accessToken, { phoneNumber });
+      } else {
+        const statusResult = await statusResponse.json();
+        if (!statusResponse.ok || !statusResult.success) {
+          throw new Error(statusResult.error || 'Could not check your existing NexaBot account.');
+        }
+        const enteredDigits = phoneNumber.replace(/\D/g, '');
+        const savedDigits = String(statusResult.phoneNumber || '').replace(/\D/g, '');
+        if (!savedDigits || enteredDigits !== savedDigits) {
+          throw new Error('This browser session is already registered to a different WhatsApp number. Use a fresh private browser session to register another number.');
+        }
+      }
+
+      showNotice('Starting your WhatsApp session...');
+      await apiRequest('/session/start', accessToken);
+      await waitForPairingReady(accessToken);
+
+      showNotice('WhatsApp is ready. Requesting your secure pairing code...');
+      const result = await apiRequest('/pairing/request', accessToken);
+      pairingCode.textContent = result.code;
+      pairingCode.style.display = 'block';
+      showNotice('On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter this code.');
+      pairingButton.textContent = 'Request another pairing code';
+      pairingButton.disabled = false;
+    } catch (error) {
+      showNotice(error.message || 'Could not start pairing. Please try again.');
+      if (/could not initialize|logged out|auth/i.test(error.message || '')) {
+        recoveryButton.style.display = 'block';
+      }
+      pairingButton.textContent = 'Try again';
+      pairingButton.disabled = false;
+    }
+  });
+
+  recoveryButton.addEventListener('click', async () => {
+    if (!accessToken) {
+      showNotice('Please try Connect my WhatsApp first to create your secure account session.');
+      return;
+    }
+    const confirmed = window.confirm(
+      'NexaBot will first create and verify a backup of your existing WhatsApp credentials, then reset the active pairing session. You will need to link WhatsApp again with a new code. Continue?'
+    );
+    if (!confirmed) return;
+
+    recoveryButton.disabled = true;
+    recoveryButton.textContent = 'Backing up and resetting...';
+    pairingButton.disabled = true;
+    try {
+      showNotice('Backing up the old WhatsApp credentials and starting a fresh pairing session...');
+      await apiRequest('/pairing/reset', accessToken, { confirmReset: true });
+      recoveryButton.style.display = 'none';
+      pairingButton.textContent = 'Preparing your connection...';
+      await waitForPairingReady(accessToken);
+      showNotice('WhatsApp is ready. Requesting your secure pairing code...');
+      const result = await apiRequest('/pairing/request', accessToken);
+      pairingCode.textContent = result.code;
+      pairingCode.style.display = 'block';
+      showNotice('On your phone, open WhatsApp → Linked devices → Link a device → Link with phone number instead, then enter this code.');
+      pairingButton.textContent = 'Request another pairing code';
+    } catch (error) {
+      showNotice(error.message || 'Could not recover the WhatsApp connection.');
+      recoveryButton.style.display = 'block';
+      recoveryButton.disabled = false;
+      recoveryButton.textContent = 'Retry safe WhatsApp pairing reset';
+      pairingButton.textContent = 'Try again';
+    } finally {
+      pairingButton.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
