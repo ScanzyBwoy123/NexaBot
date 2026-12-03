@@ -1,0 +1,64 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+
+const DEFAULT_STATUS_AUTOMATION = Object.freeze({
+  autoView: false,
+  autoLike: false,
+  autoLikeEmoji: '❤️',
+  autoReact: false,
+  autoReactEmoji: '🔥'
+});
+
+function readStatusAutomationSettings(settingsFile) {
+  if (!settingsFile) return { ...DEFAULT_STATUS_AUTOMATION };
+  try {
+    const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    const saved = settings?.statusAutomation;
+    return {
+      autoView: saved?.autoView === true,
+      autoLike: saved?.autoLike === true,
+      autoLikeEmoji: validReactionEmoji(saved?.autoLikeEmoji) ? saved.autoLikeEmoji : DEFAULT_STATUS_AUTOMATION.autoLikeEmoji,
+      autoReact: saved?.autoReact === true,
+      autoReactEmoji: validReactionEmoji(saved?.autoReactEmoji) ? saved.autoReactEmoji : DEFAULT_STATUS_AUTOMATION.autoReactEmoji
+    };
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return { ...DEFAULT_STATUS_AUTOMATION };
+    throw error;
+  }
+}
+
+function validReactionEmoji(value) {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 16 &&
+    !/\s/u.test(value) &&
+    /[\p{Extended_Pictographic}\p{Emoji_Presentation}]/u.test(value);
+}
+
+function updateStatusAutomationSettings(settingsFile, patch) {
+  if (!settingsFile) throw new Error('Persistent account settings are unavailable.');
+  const file = path.resolve(settingsFile);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  let settings = {};
+  try {
+    settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  const current = readStatusAutomationSettings(file);
+  settings.statusAutomation = { ...current, ...patch };
+  const temporary = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temporary, JSON.stringify(settings, null, 2), { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  return settings.statusAutomation;
+}
+
+module.exports = {
+  DEFAULT_STATUS_AUTOMATION,
+  readStatusAutomationSettings,
+  updateStatusAutomationSettings,
+  validReactionEmoji
+};

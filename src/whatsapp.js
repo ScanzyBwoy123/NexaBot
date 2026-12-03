@@ -12,6 +12,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
+const { readStatusAutomationSettings } = require('./status-automation');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -256,6 +257,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
   const bufferedOutgoingMessages = [];
+  const processedStatusIds = new Set();
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -411,6 +413,48 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
   }
 
+  async function handleStatusMessage(raw) {
+    const key = raw?.key;
+    if (!key || key.remoteJid !== 'status@broadcast' || key.fromMe || !key.id) return;
+    const statusId = key.id;
+    if (processedStatusIds.has(statusId)) return;
+    processedStatusIds.add(statusId);
+    if (processedStatusIds.size > 500) processedStatusIds.delete(processedStatusIds.values().next().value);
+
+    try {
+      const settings = readStatusAutomationSettings(commandEngine.settingsFile);
+      if (settings.autoView && typeof client.readMessages === 'function') {
+        try {
+          await client.readMessages([key]);
+        } catch (error) {
+          if (typeof handlers.onAutomationError === 'function') {
+            try { handlers.onAutomationError(error, raw); } catch {}
+          }
+        }
+      }
+      // WhatsApp permits one reaction from this account per status. autoLike
+      // therefore wins when both status-reaction automations are enabled.
+      const reaction = settings.autoLike
+        ? settings.autoLikeEmoji
+        : settings.autoReact ? settings.autoReactEmoji : null;
+      if (reaction && typeof client.sendMessage === 'function') {
+        try {
+          await client.sendMessage('status@broadcast', {
+            react: { text: reaction, key }
+          });
+        } catch (error) {
+          if (typeof handlers.onAutomationError === 'function') {
+            try { handlers.onAutomationError(error, raw); } catch {}
+          }
+        }
+      }
+    } catch (error) {
+      if (typeof handlers.onAutomationError === 'function') {
+        try { handlers.onAutomationError(error, raw); } catch {}
+      }
+    }
+  }
+
   function handleBaileysMessage(raw) {
     if (!raw?.key?.remoteJid || !raw.message) return;
     const fromMe = Boolean(raw.key.fromMe);
@@ -448,7 +492,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     client.ev.on('messages.upsert', event => {
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
-      for (const message of event?.messages || []) handleBaileysMessage(message);
+      for (const message of event?.messages || []) {
+        if (message?.key?.remoteJid === 'status@broadcast') {
+          void handleStatusMessage(message);
+          continue;
+        }
+        handleBaileysMessage(message);
+      }
     });
   } else {
     // Return the processing promise so callers and tests can await completion.
