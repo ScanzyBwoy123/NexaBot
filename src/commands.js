@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const path = require('node:path');
+const path = require('node:path');\nconst { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
 
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
@@ -93,6 +93,38 @@ function createCommands(options = {}) {
   return plannedCommands.map(([name, description, permission]) => {
     let execute;
     switch (name) {
+      case 'autoview':
+      case 'autolike':
+      case 'autoreact':
+        execute = async ({ args }) => {
+          const current = readStatusAutomationSettings(options.settingsFile);
+          const setting = name === 'autoview' ? 'autoView' : name === 'autolike' ? 'autoLike' : 'autoReact';
+          const emojiSetting = name === 'autolike' ? 'autoLikeEmoji' : 'autoReactEmoji';
+          const requested = (args[0] || '').toLowerCase();
+          if (!requested) {
+            const enabled = current[setting] ? 'ON' : 'OFF';
+            const emoji = emojiSetting ? `\\nReaction: ${current[emojiSetting]}` : '';
+            return { message: `⚙️ *${name}*\\nStatus: ${enabled}${emoji}\\nUsage: ${getPrefix()}${name} on|off${emojiSetting ? ' [emoji]' : ''}` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: `Usage: ${getPrefix()}${name} on|off${emojiSetting ? ' [emoji]' : ''}` };
+          }
+          const patch = { [setting]: requested === 'on' };
+          if (emojiSetting && args[1] !== undefined) {
+            if (!validReactionEmoji(args[1])) {
+              return { message: 'Please provide one valid emoji reaction.' };
+            }
+            patch[emojiSetting] = args[1];
+          }
+          try {
+            const updated = updateStatusAutomationSettings(options.settingsFile, patch);
+            const emoji = emojiSetting ? `\\nReaction: ${updated[emojiSetting]}` : '';
+            return { message: `✅ *${name}* is now ${updated[setting] ? 'ON' : 'OFF'}.${emoji}\\nSettings saved for this WhatsApp account.` };
+          } catch (error) {
+            return { message: error.message || 'Could not save automation settings.' };
+          }
+        };
+        break;
       case 'menu':
         execute = async () => {
           const prefix = getPrefix();
