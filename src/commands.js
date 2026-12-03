@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
 const { readAntideleteSettings, updateAntideleteSettings } = require('./antidelete');
+const { readAbuseSettings, updateAbuseSettings } = require('./abuse');
 
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
@@ -11,7 +12,7 @@ const plannedCommands = [
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
   ['antidelete', 'Privately notify the owner about recoverable deleted messages.', 'owner'],
-  ['abuse', 'Configure abusive-message filtering.', 'deployer'],
+  ['abuse', 'Configure abusive-message filtering.', 'owner'],
   ['block', 'Block a WhatsApp contact by phone number.', 'deployer'],
   ['unblock', 'Unblock a WhatsApp contact by phone number.', 'deployer'],
   ['bot', 'Show NexaBot information.', 'deployer'],
@@ -37,7 +38,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'antidelete'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'antidelete', 'abuse'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -95,6 +96,24 @@ function createCommands(options = {}) {
   return plannedCommands.map(([name, description, permission]) => {
     let execute;
     switch (name) {
+      case 'abuse':
+        execute = async ({ args }) => {
+          const requested = (args[0] || '').toLowerCase();
+          if (!requested) {
+            const enabled = readAbuseSettings(options.settingsFile).enabled;
+            return { message: `🛡️ *abuse*\nStatus: ${enabled ? 'ON' : 'OFF'}\nUsage: ${getPrefix()}abuse on|off` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: `Usage: ${getPrefix()}abuse on|off` };
+          }
+          try {
+            const updated = updateAbuseSettings(options.settingsFile, { enabled: requested === 'on' });
+            return { message: `✅ *abuse* is now ${updated.enabled ? 'ON' : 'OFF'}.\nAbuse and spam detection is active for groups and private chats.` };
+          } catch (error) {
+            return { message: error.message || 'Could not save abuse settings.' };
+          }
+        };
+        break;
       case 'antidelete':
         execute = async ({ args }) => {
           const requested = (args[0] || '').toLowerCase();
