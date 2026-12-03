@@ -292,7 +292,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     return true;
   }
 
-  async function moderateIncomingMessage({ chatId, senderId, text }) {
+  async function moderateIncomingMessage({ chatId, senderId, participantJid, text }) {
     if (!readAbuseSettings(commandEngine.settingsFile).enabled) return;
     if (!chatId || !senderId || !text || commandEngine.parse?.(text)) return;
 
@@ -355,7 +355,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       const botIsAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superadmin';
       if (botIsAdmin && typeof client.groupParticipantsUpdate === 'function') {
         try {
-          await client.groupParticipantsUpdate(chatId, [senderId], 'remove');
+          const removalJid = normalizedSender.endsWith('@c.us')
+            ? normalizedSender.replace('@c.us', '@s.whatsapp.net')
+            : (participantJid || normalizedSender);
+          await client.groupParticipantsUpdate(chatId, [removalJid], 'remove');
           removed = true;
           removalNote = 'Repeat offender removed from the group. A group admin must re-add them; WhatsApp does not support timed removal.';
         } catch (error) {
@@ -405,7 +408,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         const resolved = await identityResolver.resolve(rawSenderId);
         if (resolved) senderId = normalizeBaileysIdentity(resolved.pn);
       }
-      if (!isOutgoing) await moderateIncomingMessage({ chatId, senderId, text: message.body });
+      if (!isOutgoing) await moderateIncomingMessage({ chatId, senderId, participantJid: rawSenderId, text: message.body });
       const access = commandEngine.authorizer?.authorize(senderId);
       if (!access || !access.allowed) return;
 
