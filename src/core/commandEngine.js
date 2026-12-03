@@ -281,6 +281,20 @@ try {
 }
 
 }
+  clearCooldownsFor(senderId) {
+    const sender = this.authorizer.normalizeId(senderId);
+    if (!sender) return 0;
+    const prefix = `${sender}:`;
+    let cleared = 0;
+    for (const key of this.cooldowns.keys()) {
+      if (key.startsWith(prefix)) {
+        this.cooldowns.delete(key);
+        cleared++;
+      }
+    }
+    return cleared;
+  }
+
   list() {
     return [...new Set(this.commands.values())].map(command => ({
       name: command.name,
