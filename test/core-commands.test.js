@@ -16,16 +16,20 @@ async function run(engine, text) {
   return { result, replies };
 }
 
-test('menu lists working commands separately from commands in development', async () => {
+test('menu lists active commands vertically without ordinary descriptions', async () => {
   const engine = createNexaBot({ deployerId: DEPLOYER_ID });
   const { result, replies } = await run(engine, '.menu');
+  const menu = replies[0];
 
   assert.equal(result.ok, true);
-  assert.match(replies[0], /NexaBot Command Menu/);
-  assert.match(replies[0], /Available now/);
-  assert.match(replies[0], /\.ping/);
-  assert.match(replies[0], /In development/);
-  assert.match(replies[0], /\.tagall/);
+  assert.match(menu, /NexaBot Command Menu/);
+  assert.match(menu, /\\.autolike\\n\\.autoreact/);
+  assert.match(menu, /\\.autoview/);
+  assert.match(menu, /\\.owner — Show configured owner information\\./);
+  assert.doesNotMatch(menu, /Available now|In development/);
+  assert.doesNotMatch(menu, /\\.ping —|\\.report —|\\.autolike —/);
+  assert.match(menu, /Use \\.help <command> for command details/);
+  assert.doesNotMatch(menu, /\\.vv\\n/);
 });
 
 test('help explains a working command and labels unfinished commands', async () => {
