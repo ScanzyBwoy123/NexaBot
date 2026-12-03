@@ -3,13 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
+const { readAntideleteSettings, updateAntideleteSettings } = require('./antidelete');
 
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
-  ['antidelete', 'Preserve locally received messages where supported.', 'deployer'],
+  ['antidelete', 'Privately notify the owner about recoverable deleted messages.', 'owner'],
   ['abuse', 'Configure abusive-message filtering.', 'deployer'],
   ['block', 'Block a WhatsApp contact by phone number.', 'deployer'],
   ['unblock', 'Unblock a WhatsApp contact by phone number.', 'deployer'],
@@ -36,7 +37,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'antidelete'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -94,6 +95,24 @@ function createCommands(options = {}) {
   return plannedCommands.map(([name, description, permission]) => {
     let execute;
     switch (name) {
+      case 'antidelete':
+        execute = async ({ args }) => {
+          const requested = (args[0] || '').toLowerCase();
+          if (!requested) {
+            const enabled = readAntideleteSettings(options.settingsFile).enabled;
+            return { message: `🛡️ *antidelete*\\nStatus: ${enabled ? 'ON' : 'OFF'}\\nUsage: ${getPrefix()}antidelete on|off` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: `Usage: ${getPrefix()}antidelete on|off` };
+          }
+          try {
+            const updated = updateAntideleteSettings(options.settingsFile, { enabled: requested === 'on' });
+            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\\nDeleted-message alerts will be sent privately to the configured Owner.` };
+          } catch (error) {
+            return { message: error.message || 'Could not save antidelete settings.' };
+          }
+        };
+        break;
       case 'autoview':
       case 'autolike':
       case 'autoreact':
