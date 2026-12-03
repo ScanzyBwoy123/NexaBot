@@ -100,14 +100,14 @@ function createCommands(options = {}) {
           const requested = (args[0] || '').toLowerCase();
           if (!requested) {
             const enabled = readAntideleteSettings(options.settingsFile).enabled;
-            return { message: `🛡️ *antidelete*\\nStatus: ${enabled ? 'ON' : 'OFF'}\\nUsage: ${getPrefix()}antidelete on|off` };
+            return { message: `🛡️ *antidelete*\nStatus: ${enabled ? 'ON' : 'OFF'}\nUsage: ${getPrefix()}antidelete on|off` };
           }
           if (!['on', 'off'].includes(requested)) {
             return { message: `Usage: ${getPrefix()}antidelete on|off` };
           }
           try {
             const updated = updateAntideleteSettings(options.settingsFile, { enabled: requested === 'on' });
-            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\\nDeleted-message alerts will be sent privately to the configured Owner.` };
+            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\nDeleted-message alerts will be sent privately to the configured Owner.` };
           } catch (error) {
             return { message: error.message || 'Could not save antidelete settings.' };
           }
@@ -123,8 +123,8 @@ function createCommands(options = {}) {
           const requested = (args[0] || '').toLowerCase();
           if (!requested) {
             const enabled = current[setting] ? 'ON' : 'OFF';
-            const emoji = emojiSetting ? `\\nReaction: ${current[emojiSetting]}` : '';
-            return { message: `⚙️ *${name}*\\nStatus: ${enabled}${emoji}\\nUsage: ${getPrefix()}${name} on|off${emojiSetting ? ' [emoji]' : ''}` };
+            const emoji = emojiSetting ? `\nReaction: ${current[emojiSetting]}` : '';
+            return { message: `⚙️ *${name}*\nStatus: ${enabled}${emoji}\nUsage: ${getPrefix()}${name} on|off${emojiSetting ? ' [emoji]' : ''}` };
           }
           if (!['on', 'off'].includes(requested)) {
             return { message: `Usage: ${getPrefix()}${name} on|off${emojiSetting ? ' [emoji]' : ''}` };
@@ -138,8 +138,8 @@ function createCommands(options = {}) {
           }
           try {
             const updated = updateStatusAutomationSettings(options.settingsFile, patch);
-            const emoji = emojiSetting ? `\\nReaction: ${updated[emojiSetting]}` : '';
-            return { message: `✅ *${name}* is now ${updated[setting] ? 'ON' : 'OFF'}.${emoji}\\nSettings saved for this WhatsApp account.` };
+            const emoji = emojiSetting ? `\nReaction: ${updated[emojiSetting]}` : '';
+            return { message: `✅ *${name}* is now ${updated[setting] ? 'ON' : 'OFF'}.${emoji}\nSettings saved for this WhatsApp account.` };
           } catch (error) {
             return { message: error.message || 'Could not save automation settings.' };
           }
@@ -158,7 +158,7 @@ function createCommands(options = {}) {
             '🤖 *NexaBot Command Menu*', '', '*Available now*', ...available,
             '', '*In development*', developing.join(', '), '',
             `Use ${prefix}help <command> for command details.`
-          ].join('\\n') };
+          ].join('\n') };
         };
         break;
       case 'help':
@@ -169,7 +169,7 @@ function createCommands(options = {}) {
             const item = plannedCommands.find(([commandName]) => commandName === requested);
             if (!item) return { message: `No help is available for "${requested}". Use ${prefix}menu to see commands.` };
             const status = activeCommands.has(item[0]) ? 'Available now' : 'In development';
-            return { message: `*${prefix}${item[0]}*\\n${item[1]}\\nStatus: ${status}` };
+            return { message: `*${prefix}${item[0]}*\n${item[1]}\nStatus: ${status}` };
           }
           return { message: `Send ${prefix}menu to view commands, or ${prefix}help <command> for details. Example: ${prefix}help ping` };
         };
@@ -186,25 +186,25 @@ function createCommands(options = {}) {
         execute = async () => ({ message: `⏱️ NexaBot uptime: ${formatUptime(getUptime())}` });
         break;
       case 'bot':
-        execute = async () => ({ message: '🤖 *NexaBot*\\nWhatsApp automation platform. Core command engine is online.' });
+        execute = async () => ({ message: '🤖 *NexaBot*\nWhatsApp automation platform. Core command engine is online.' });
         break;
       case 'mission':
-        execute = async () => ({ message: '🎯 *NexaBot Mission*\\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
+        execute = async () => ({ message: '🎯 *NexaBot Mission*\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
         break;
       case 'settings':
-        execute = async () => ({ message: `⚙️ *NexaBot Settings*\\nCommand prefix: ${getPrefix()}\\nYour WhatsApp session is managed separately from other customer sessions.` });
+        execute = async () => ({ message: `⚙️ *NexaBot Settings*\nCommand prefix: ${getPrefix()}\nYour WhatsApp session is managed separately from other customer sessions.` });
         break;
       case 'owner':
         execute = async () => ({
           message: options.ownerName
-            ? `👤 *NexaBot Owner*\\n${options.ownerName}`
+            ? `👤 *NexaBot Owner*\n${options.ownerName}`
             : 'Owner display information has not been configured.'
         });
         break;
       case 'ownerinfo':
         execute = async () => ({
           message: options.ownerContact
-            ? `📇 *NexaBot Owner Contact*\\n${options.ownerContact}`
+            ? `📇 *NexaBot Owner Contact*\n${options.ownerContact}`
             : 'Owner contact information has not been configured.'
         });
         break;
@@ -224,7 +224,7 @@ function createCommands(options = {}) {
             `Members: ${participants.length || groupMetadata.size || 0}`,
             `Group owner: ${owner}`,
             `Created: ${groupMetadata.creation ? new Date(groupMetadata.creation * 1000).toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC' : 'Not available'}`
-          ].join('\\n') };
+          ].join('\n') };
         };
         break;
       case 'admins':
@@ -236,11 +236,11 @@ function createCommands(options = {}) {
             .filter(participant => participant.admin === 'admin' || participant.admin === 'superadmin');
           if (!admins.length) return { message: 'No group administrators were found.' };
           return { message: {
-            text: `🛡️ *Group Administrators*\\n${admins.map((participant, index) => {
+            text: `🛡️ *Group Administrators*\n${admins.map((participant, index) => {
               const jid = participant.id || participant.phoneNumber || 'Unknown';
               const number = jid.split('@')[0].split(':')[0];
               return `${index + 1}. @${number}`;
-            }).join('\\n')}`,
+            }).join('\n')}`,
             mentions: admins.map(participant => participant.id || participant.phoneNumber).filter(Boolean)
           } };
         };
@@ -268,7 +268,7 @@ function createCommands(options = {}) {
           });
           return {
             message: {
-              text: [customText || '📢 Attention everyone!', ...lines].join('\\n'),
+              text: [customText || '📢 Attention everyone!', ...lines].join('\n'),
               mentions: mentionable.map(participant => participant.id)
             }
           };
@@ -310,7 +310,7 @@ function createCommands(options = {}) {
         execute = async ({ args, blockContact, unblockContact }) => {
           const target = phoneNumberToJid(args[0]);
           if (!target) {
-            return { message: `Usage: ${getPrefix()}${name} <international phone number>\\nExample: ${getPrefix()}${name} 233241234567` };
+            return { message: `Usage: ${getPrefix()}${name} <international phone number>\nExample: ${getPrefix()}${name} 233241234567` };
           }
           const action = name === 'block' ? blockContact : unblockContact;
           if (typeof action !== 'function') {
@@ -328,12 +328,12 @@ function createCommands(options = {}) {
         execute = async ({ args }) => {
           const nextPrefix = args[0];
           if (!validPrefix(nextPrefix)) {
-            return { message: `Usage: ${getPrefix()}setprefix <symbol>\\nChoose 1–3 non-letter, non-number characters, such as ! or #.` };
+            return { message: `Usage: ${getPrefix()}setprefix <symbol>\nChoose 1–3 non-letter, non-number characters, such as ! or #.` };
           }
           persistPrefix(options.settingsFile, nextPrefix);
           currentPrefix = nextPrefix;
           options.onPrefixChange?.(nextPrefix);
-          return { message: `✅ Command prefix changed to: ${nextPrefix}\\nThis setting is saved for this NexaBot account.` };
+          return { message: `✅ Command prefix changed to: ${nextPrefix}\nThis setting is saved for this NexaBot account.` };
         };
         break;
       default:
