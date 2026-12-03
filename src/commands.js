@@ -10,8 +10,8 @@ const plannedCommands = [
   ['vv', 'Handle eligible View Once media.', 'deployer'],
   ['antidelete', 'Preserve locally received messages where supported.', 'deployer'],
   ['abuse', 'Configure abusive-message filtering.', 'deployer'],
-  ['block', 'Block a contact.', 'deployer'],
-  ['unblock', 'Unblock a contact.', 'deployer'],
+  ['block', 'Block a WhatsApp contact by phone number.', 'deployer'],
+  ['unblock', 'Unblock a WhatsApp contact by phone number.', 'deployer'],
   ['bot', 'Show NexaBot information.', 'deployer'],
   ['pair', 'Pair a WhatsApp account.', 'deployer'],
   ['restart', 'Restart the bot service.', 'deployer'],
@@ -34,7 +34,8 @@ const plannedCommands = [
 
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
-  'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall'
+  'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
+  'block', 'unblock'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -58,6 +59,13 @@ function validPrefix(value) {
     !/[\s\p{L}\p{N}]/u.test(value);
 }
 
+function phoneNumberToJid(value) {
+  if (typeof value !== 'string') return null;
+  const normalized = value.replace(/[\s()-]/g, '').replace(/^\+/, '');
+  if (!/^[1-9]\d{7,14}$/.test(normalized)) return null;
+  return `${normalized}@s.whatsapp.net`;
+}
+
 function persistPrefix(settingsFile, prefix) {
   if (!settingsFile) return;
   const file = path.resolve(settingsFile);
@@ -78,7 +86,6 @@ function persistPrefix(settingsFile, prefix) {
 function createCommands(options = {}) {
   let currentPrefix = options.prefix || '.';
   const getPrefix = () => currentPrefix;
-  const startedAt = Number.isFinite(options.startedAt) ? options.startedAt : Date.now();
   const getUptime = typeof options.getUptime === 'function'
     ? options.getUptime
     : () => process.uptime();
@@ -99,7 +106,7 @@ function createCommands(options = {}) {
             '🤖 *NexaBot Command Menu*', '', '*Available now*', ...available,
             '', '*In development*', developing.join(', '), '',
             `Use ${prefix}help <command> for command details.`
-          ].join('\n') };
+          ].join('\\n') };
         };
         break;
       case 'help':
@@ -110,7 +117,7 @@ function createCommands(options = {}) {
             const item = plannedCommands.find(([commandName]) => commandName === requested);
             if (!item) return { message: `No help is available for "${requested}". Use ${prefix}menu to see commands.` };
             const status = activeCommands.has(item[0]) ? 'Available now' : 'In development';
-            return { message: `*${prefix}${item[0]}*\n${item[1]}\nStatus: ${status}` };
+            return { message: `*${prefix}${item[0]}*\\n${item[1]}\\nStatus: ${status}` };
           }
           return { message: `Send ${prefix}menu to view commands, or ${prefix}help <command> for details. Example: ${prefix}help ping` };
         };
@@ -127,25 +134,25 @@ function createCommands(options = {}) {
         execute = async () => ({ message: `⏱️ NexaBot uptime: ${formatUptime(getUptime())}` });
         break;
       case 'bot':
-        execute = async () => ({ message: '🤖 *NexaBot*\nWhatsApp automation platform. Core command engine is online.' });
+        execute = async () => ({ message: '🤖 *NexaBot*\\nWhatsApp automation platform. Core command engine is online.' });
         break;
       case 'mission':
-        execute = async () => ({ message: '🎯 *NexaBot Mission*\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
+        execute = async () => ({ message: '🎯 *NexaBot Mission*\\nProvide reliable, secure, account-isolated WhatsApp automation with useful tools for every connected customer.' });
         break;
       case 'settings':
-        execute = async () => ({ message: `⚙️ *NexaBot Settings*\nCommand prefix: ${getPrefix()}\nYour WhatsApp session is managed separately from other customer sessions.` });
+        execute = async () => ({ message: `⚙️ *NexaBot Settings*\\nCommand prefix: ${getPrefix()}\\nYour WhatsApp session is managed separately from other customer sessions.` });
         break;
       case 'owner':
         execute = async () => ({
           message: options.ownerName
-            ? `👤 *NexaBot Owner*\n${options.ownerName}`
+            ? `👤 *NexaBot Owner*\\n${options.ownerName}`
             : 'Owner display information has not been configured.'
         });
         break;
       case 'ownerinfo':
         execute = async () => ({
           message: options.ownerContact
-            ? `📇 *NexaBot Owner Contact*\n${options.ownerContact}`
+            ? `📇 *NexaBot Owner Contact*\\n${options.ownerContact}`
             : 'Owner contact information has not been configured.'
         });
         break;
@@ -165,7 +172,7 @@ function createCommands(options = {}) {
             `Members: ${participants.length || groupMetadata.size || 0}`,
             `Group owner: ${owner}`,
             `Created: ${groupMetadata.creation ? new Date(groupMetadata.creation * 1000).toLocaleString('en-GB', { timeZone: 'UTC' }) + ' UTC' : 'Not available'}`
-          ].join('\n') };
+          ].join('\\n') };
         };
         break;
       case 'admins':
@@ -177,13 +184,13 @@ function createCommands(options = {}) {
             .filter(participant => participant.admin === 'admin' || participant.admin === 'superadmin');
           if (!admins.length) return { message: 'No group administrators were found.' };
           return { message: {
-            text: `🛡️ *Group Administrators*\n${admins.map((participant, index) => {
+            text: `🛡️ *Group Administrators*\\n${admins.map((participant, index) => {
               const jid = participant.id || participant.phoneNumber || 'Unknown';
               const number = jid.split('@')[0].split(':')[0];
               return `${index + 1}. @${number}`;
-            }).join('\n')}`,
+            }).join('\\n')}`,
             mentions: admins.map(participant => participant.id || participant.phoneNumber).filter(Boolean)
-          } }
+          } };
         };
         break;
       case 'tagall':
@@ -209,9 +216,28 @@ function createCommands(options = {}) {
           });
           return {
             message: {
-              text: [customText || '📢 Attention everyone!', ...lines].join('\n'),
+              text: [customText || '📢 Attention everyone!', ...lines].join('\\n'),
               mentions: mentionable.map(participant => participant.id)
             }
+          };
+        };
+        break;
+      case 'block':
+      case 'unblock':
+        execute = async ({ args, blockContact, unblockContact }) => {
+          const target = phoneNumberToJid(args[0]);
+          if (!target) {
+            return { message: `Usage: ${getPrefix()}${name} <international phone number>\\nExample: ${getPrefix()}${name} 233241234567` };
+          }
+          const action = name === 'block' ? blockContact : unblockContact;
+          if (typeof action !== 'function') {
+            return { message: 'Contact blocking is unavailable because the WhatsApp connection does not support this action.' };
+          }
+          await action(target);
+          return {
+            message: name === 'block'
+              ? `🚫 Contact +${target.split('@')[0]} has been blocked.`
+              : `✅ Contact +${target.split('@')[0]} has been unblocked.`
           };
         };
         break;
@@ -219,22 +245,26 @@ function createCommands(options = {}) {
         execute = async ({ args }) => {
           const nextPrefix = args[0];
           if (!validPrefix(nextPrefix)) {
-            return { message: `Usage: ${getPrefix()}setprefix <symbol>\nChoose 1–3 non-letter, non-number characters, such as ! or #.` };
+            return { message: `Usage: ${getPrefix()}setprefix <symbol>\\nChoose 1–3 non-letter, non-number characters, such as ! or #.` };
           }
           persistPrefix(options.settingsFile, nextPrefix);
           currentPrefix = nextPrefix;
           options.onPrefixChange?.(nextPrefix);
-          return { message: `✅ Command prefix changed to: ${nextPrefix}\nThis setting is saved for this NexaBot account.` };
+          return { message: `✅ Command prefix changed to: ${nextPrefix}\\nThis setting is saved for this NexaBot account.` };
         };
         break;
       default:
         execute = async () => ({ message: `${name}: This feature is still in development.` });
     }
-    return { name, description, permission, aliases: [], execute };
+    return {
+      name, description, permission, aliases: [],
+      ...(name === 'block' || name === 'unblock' ? { cooldownMs: 3000 } : {}),
+      execute
+    };
   });
 }
 
 module.exports = {
   plannedCommands, activeCommands, createCommands, buildCommands: createCommands, formatUptime,
-  validPrefix, persistPrefix
+  validPrefix, phoneNumberToJid, persistPrefix
 };
