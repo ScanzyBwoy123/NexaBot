@@ -74,7 +74,7 @@ test('abuse command is owner-only and toggles persisted settings', async () => {
 
 test('abuse detector identifies explicit abusive terms and repeated link spam', () => {
   assert.equal(classifyAbusiveMessage('That was a thoughtful message.'), null);
-  assert.equal(classifyAbusiveMessage('fuck you'), null === undefined ? undefined : classifyAbusiveMessage('fuck you')?.type);
+  assert.equal(classifyAbusiveMessage('fuck you')?.type, 'abusive_language');
   assert.equal(classifyAbusiveMessage('visit https://a.test https://b.test www.c.test')?.type, 'spam_links');
 });
 
