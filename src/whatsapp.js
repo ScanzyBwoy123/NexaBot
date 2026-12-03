@@ -355,7 +355,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           const ownerNumber = typeof ownerId === 'string'
             ? ownerId.replace(/@(?:c\.us|s\.whatsapp\.net)$/i, '').replace(/[^0-9]/g, '')
             : '';
-          if (!/^[1-9]\\d{7,14}$/.test(ownerNumber)) {
+          if (!/^[1-9]\d{7,14}$/.test(ownerNumber)) {
             throw new Error('The NexaBot owner WhatsApp number is not configured.');
           }
           if (typeof client.sendMessage !== 'function') {
@@ -370,7 +370,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             `Submitted: ${report.submittedAt}`,
             '',
             report.report
-          ].join('\\n');
+          ].join('\n');
           await client.sendMessage(ownerJid, { text: messageText });
         },
         reply: async response => {
