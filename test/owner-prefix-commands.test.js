@@ -34,8 +34,8 @@ test('owner commands show configured details without inventing missing details',
   const defaultOwner = await invoke(defaultProfile, '.owner');
   const defaultContact = await invoke(defaultProfile, '.ownerinfo');
   assert.match(defaultOwner.replies[0], /Junior Dangote/);
-  assert.match(defaultContact.replies[0], /herokujunior1@gmail\\.com/);
-  assert.match(defaultContact.replies[0], /\\+233 55 427 9349/);
+  assert.match(defaultContact.replies[0], /herokujunior1@gmail\.com/);
+  assert.match(defaultContact.replies[0], /\+233 55 427 9349/);
 });
 
 test('setprefix changes the live engine and persists across engine recreation', async t => {
