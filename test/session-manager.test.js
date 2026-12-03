@@ -72,6 +72,31 @@ test('creates isolated sessions for different accounts', async () => {
   assert.equal(manager.getSession(ACCOUNT_B).status, 'starting');
 });
 
+
+test('connected registered sessions remain connected without pairing readiness', async () => {
+  const manager = createSessionManager({
+    startWhatsApp: async options => {
+      options.onAuthenticated?.();
+      options.onReady?.();
+      return {
+        pairingReady: false,
+        async destroy() {}
+      };
+    },
+    authRootDir: '.test-auth'
+  });
+
+  await manager.startSession({
+    accountId: ACCOUNT_A,
+    commandEngine: { handle: async () => {} }
+  });
+
+  const session = manager.getSession(ACCOUNT_A);
+  assert.equal(session.status, 'connected');
+  assert.equal(session.pairingReady, false);
+  await manager.stopSession(ACCOUNT_A);
+});
+
 test('rejects duplicate sessions for the same account', async () => {
   const mock = createMockStartWhatsApp();
 
