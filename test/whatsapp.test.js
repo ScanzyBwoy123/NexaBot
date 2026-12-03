@@ -109,7 +109,7 @@ test('Baileys client uses a separate NexaBot authentication directory', async ()
       authDirectory,
       path.join(testAuthRoot, 'baileys')
     );
-    assert.equal(capturedOptions.logger.level, 'debug');
+    assert.equal(capturedOptions.logger.level, 'warn');
     assert.deepEqual(capturedOptions.version, [2, 3000, 1043857760]);
     assert.deepEqual(capturedOptions.browser, ['Ubuntu', 'Chrome', '20.0.04']);
     assert.equal(capturedOptions.printQRInTerminal, false);
@@ -1647,4 +1647,29 @@ test('Baileys reply sends standalone text without quoted message context', async
   assert.equal(sent[0], '233241234567@s.whatsapp.net');
   assert.deepEqual(sent[1], { text: 'Pong!' });
   assert.equal(sent.length, 2);
+});
+
+
+test('retry message store reports safe cache outcomes without exposing message identifiers or payloads', async () => {
+  const root = path.join(require('node:os').tmpdir(), 'nexabot-retry-diagnostics-' + process.pid);
+  const { createRetryMessageStore } = require('../src/whatsapp');
+  const events = [];
+  const store = createRetryMessageStore(root, {
+    onEvent: event => events.push(event)
+  });
+  try {
+    await store.load();
+    await store.save('private-message-id', { conversation: 'private message text' });
+    assert.equal((await store.get('private-message-id'))?.conversation, 'private message text');
+    assert.equal(await store.get('missing-private-message-id'), undefined);
+    assert.deepEqual(events.map(event => event.event), [
+      'save_success',
+      'get_hit',
+      'get_miss'
+    ]);
+    assert.equal(JSON.stringify(events).includes('private-message-id'), false);
+    assert.equal(JSON.stringify(events).includes('private message text'), false);
+  } finally {
+    await require('node:fs').promises.rm(root, { recursive: true, force: true });
+  }
 });
