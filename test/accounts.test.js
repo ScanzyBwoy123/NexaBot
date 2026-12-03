@@ -132,5 +132,5 @@ test('account lookup is scoped to both the authenticated user and account ID', a
 
   assert.equal((await service.getAccountForUser(ownerId, created.account.id)).id, created.account.id);
   assert.equal(await service.getAccountForUser(otherId, created.account.id), null);
-  await assert.rejects(() => service.getAccountForUser(ownerId), /account ID is required/i);
+  assert.equal(await service.getAccountForUser(ownerId), null, 'legacy lookup must not choose among multiple accounts');
 });
