@@ -1182,7 +1182,7 @@ function loadWhatsAppWithBaileysMock(options = {}) {
           socket.requestedPhone = number;
           return '12345678';
         },
-        sendMessage: async () => ({ key: { id: 'sent-message' } }),
+        sendMessage: async () => ({ key: { id: 'sent-message' }, message: { conversation: 'saved payload' } }),
         end: error => { socket.ended = true; socket.endError = error; }
       };
       socket.options = socketOptions;
@@ -1229,6 +1229,28 @@ function loadWhatsAppWithBaileysMock(options = {}) {
     cleanup() { delete require.cache[modulePath]; }
   };
 }
+
+
+test('Baileys retry callback retrieves account-local sent messages', async () => {
+  const mock = loadWhatsAppWithBaileysMock();
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-retry-store-test-' + process.pid);
+  try {
+    await mock.whatsapp.createWhatsAppClient({
+      authDir: authRoot,
+      clientId: 'retry-account'
+    });
+    const socket = mock.sockets[0];
+    assert.equal(typeof socket.options.getMessage, 'function');
+    assert.ok(socket.options.msgRetryCounterCache instanceof Map);
+    await socket.sendMessage('233241234567@s.whatsapp.net', { text: 'hello' });
+    const recovered = await socket.options.getMessage({ id: 'sent-message' });
+    assert.deepEqual(recovered, { conversation: 'saved payload' });
+    assert.equal(await socket.options.getMessage({ id: 'unknown-message' }), undefined);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
 
 test('startWhatsApp creates a Baileys socket and exposes pairing code requests', async () => {
   const mock = loadWhatsAppWithBaileysMock();
