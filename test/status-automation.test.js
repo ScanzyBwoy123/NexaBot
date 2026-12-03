@@ -84,6 +84,7 @@ test('status automations read statuses and send only the priority like reaction'
 
     const client = {
       ev: event,
+      user: { id: '233240000888@s.whatsapp.net' },
       readMessages: async keys => read.push(...keys),
       sendMessage: async (...args) => sent.push(args)
     };
@@ -93,6 +94,7 @@ test('status automations read statuses and send only the priority like reaction'
       key: {
         remoteJid: 'status@broadcast',
         participant: '233241234567@s.whatsapp.net',
+        participantPn: '233241234567:7@s.whatsapp.net',
         fromMe: false,
         id: 'status-001'
       },
@@ -109,6 +111,13 @@ test('status automations read statuses and send only the priority like reaction'
     assert.equal(sent[0][0], 'status@broadcast');
     assert.deepEqual(sent[0][1], {
       react: { text: '❤️', key: status.key }
+    });
+    assert.deepEqual(sent[0][2], {
+      statusJidList: [
+        '233241234567@s.whatsapp.net',
+        '233241234567:7@s.whatsapp.net',
+        '233240000888@s.whatsapp.net'
+      ]
     });
   } finally {
     temp.cleanup();
@@ -177,6 +186,98 @@ test('status automation ignores own statuses and history sync events', async () 
     event.emit('messages.upsert', { type: 'append', messages: [old] });
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 0);
+  } finally {
+    temp.cleanup();
+  }
+});
+
+
+test('failed status actions remain retryable without repeating successful actions', async () => {
+  const temp = temporarySettingsFile();
+  const event = new EventEmitter();
+  let readAttempts = 0;
+  let sendAttempts = 0;
+  try {
+    const engine = createNexaBot({
+      developerIds: [],
+      deployerId: '233240000888',
+      settingsFile: temp.file
+    });
+    await runCommand(engine, '.autolike on ❤️');
+    await runCommand(engine, '.autoview on');
+
+    const client = {
+      ev: event,
+      user: { id: '233240000888@s.whatsapp.net' },
+      readMessages: async () => {
+        readAttempts++;
+        if (readAttempts === 1) throw new Error('temporary read failure');
+      },
+      sendMessage: async () => {
+        sendAttempts++;
+      }
+    };
+    registerMessageHandler(client, engine);
+    const status = {
+      key: {
+        remoteJid: 'status@broadcast',
+        participant: '233241234567@s.whatsapp.net',
+        fromMe: false,
+        id: 'status-retry-001'
+      },
+      message: { conversation: 'status content' }
+    };
+
+    event.emit('messages.upsert', { type: 'notify', messages: [status] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readAttempts, 1);
+    assert.equal(sendAttempts, 1);
+
+    event.emit('messages.upsert', { type: 'notify', messages: [status] });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(readAttempts, 2);
+    assert.equal(sendAttempts, 1);
+  } finally {
+    temp.cleanup();
+  }
+});
+
+test('status automation diagnostics contain action metadata but no status content or identifiers', async () => {
+  const temp = temporarySettingsFile();
+  const event = new EventEmitter();
+  const diagnostics = [];
+  try {
+    const engine = createNexaBot({
+      developerIds: [],
+      deployerId: '233240000888',
+      settingsFile: temp.file
+    });
+    await runCommand(engine, '.autolike on ❤️');
+    const client = {
+      ev: event,
+      user: { id: '233240000888@s.whatsapp.net' },
+      sendMessage: async () => {}
+    };
+    registerMessageHandler(client, engine, {
+      onAutomationEvent: value => diagnostics.push(value)
+    });
+    event.emit('messages.upsert', {
+      type: 'notify',
+      messages: [{
+        key: {
+          remoteJid: 'status@broadcast',
+          participant: '233241234567@s.whatsapp.net',
+          fromMe: false,
+          id: 'private-status-id'
+        },
+        message: { conversation: 'private status text' }
+      }]
+    });
+    await new Promise(resolve => setImmediate(resolve));
+    const serialized = JSON.stringify(diagnostics);
+    assert.match(serialized, /status_received/);
+    assert.match(serialized, /action_succeeded/);
+    assert.doesNotMatch(serialized, /private-status-id|private status text|233241234567/);
   } finally {
     temp.cleanup();
   }
