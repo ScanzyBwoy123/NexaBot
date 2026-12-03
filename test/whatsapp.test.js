@@ -1386,7 +1386,10 @@ test('does not leave a reconnect socket running when shutdown occurs during auth
       lastDisconnect: { error: { output: { statusCode: 500 }, message: 'temporary failure' } }
     });
 
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    const reconnectDeadline = Date.now() + 5000;
+    while (authLoadCount < 2 && Date.now() < reconnectDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     assert.equal(authLoadCount, 2);
     assert.equal(mock.sockets.length, 1);
 
