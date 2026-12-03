@@ -333,7 +333,11 @@ function createCommands(options = {}) {
         execute = async ({ args, senderId, chatId, isGroup, sendOwnerReport }) => {
           const reportText = args.join(' ').trim();
           if (!reportText) {
-            return { message: `Usage: ${getPrefix()}report <describe the problem>` };
+            return { message: [
+              `Usage: ${getPrefix()}report <describe the problem>`,
+              'Include the command used, what you expected, what happened, and the approximate time. A screenshot may help.',
+              'Never include passwords, WhatsApp verification codes, QR or pairing codes, session credentials, or private keys.'
+            ].join('\\n') };
           }
           if (reportText.length > 1000) {
             return { message: 'Reports are limited to 1000 characters.' };
