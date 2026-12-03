@@ -345,6 +345,37 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const identityResolver = typeof client.getContactLidAndPhone === 'function'
     ? createIdentityResolver(client)
     : null;
+
+  async function getIdentityAliases(value) {
+    const aliases = new Set();
+    if (typeof value !== 'string' || !value.trim()) return aliases;
+
+    aliases.add(normalizeBaileysIdentity(value.trim()).toLowerCase());
+    if (identityResolver) {
+      const resolved = await identityResolver.resolve(value);
+      if (resolved) {
+        aliases.add(normalizeBaileysIdentity(resolved.lid).toLowerCase());
+        aliases.add(normalizeBaileysIdentity(resolved.pn).toLowerCase());
+      }
+    }
+    return aliases;
+  }
+
+  async function identitiesMatch(leftValues, rightValues) {
+    const leftAliases = new Set();
+    for (const value of leftValues) {
+      for (const alias of await getIdentityAliases(value)) leftAliases.add(alias);
+    }
+    if (!leftAliases.size) return false;
+
+    for (const value of rightValues) {
+      for (const alias of await getIdentityAliases(value)) {
+        if (leftAliases.has(alias)) return true;
+      }
+    }
+    return false;
+  }
+
   const suppressedMessageIds = new Set();
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
@@ -522,12 +553,20 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           handlers.onGroupMetadataError?.(error, chatId);
         }
       }
-      const normalizedSender = normalizeBaileysIdentity(senderId);
-      const isGroupAdmin = Boolean(groupMetadata?.participants?.some(participant => {
-        const participantId = normalizeBaileysIdentity(participant.id || participant.phoneNumber);
-        return participantId === normalizedSender &&
-          (participant.admin === 'admin' || participant.admin === 'superadmin');
-      }));
+      const senderIdentityValues = [rawSenderId, senderId];
+      let isGroupAdmin = false;
+      for (const participant of groupMetadata?.participants || []) {
+        if (participant.admin !== 'admin' && participant.admin !== 'superadmin') continue;
+        const participantIdentityValues = [
+          participant.id,
+          participant.phoneNumber,
+          participant.lid
+        ].filter(value => typeof value === 'string' && value.trim());
+        if (await identitiesMatch(senderIdentityValues, participantIdentityValues)) {
+          isGroupAdmin = true;
+          break;
+        }
+      }
 
       await commandEngine.handle({
         text: message.body,
