@@ -189,17 +189,31 @@
     try {
       await apiRequest('/session/start', 'POST', { accountId });
       const deadline = Date.now() + 120000;
-      let ready = false;
+      let pairingReady = false;
+      let alreadyConnected = false;
       while (Date.now() < deadline) {
         const result = await apiRequest('/session/status?accountId=' + encodeURIComponent(accountId), 'GET');
-        if (result.session?.pairingReady) { ready = true; break; }
-        if (['auth_failed', 'disconnected'].includes(result.session?.status)) {
+        const session = result.session || {};
+        if (session.status === 'connected') {
+          alreadyConnected = true;
+          break;
+        }
+        if (session.pairingReady && session.status === 'waiting_for_pairing') {
+          pairingReady = true;
+          break;
+        }
+        if (['auth_failed', 'disconnected'].includes(session.status)) {
           throw new Error('WhatsApp could not initialize. Check the NexaBot service logs before resetting.');
         }
         showNotice('Starting the selected WhatsApp session. Keep this page open…');
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
-      if (!ready) throw new Error('WhatsApp is taking longer than expected to initialize. Check the service logs before retrying.');
+      if (alreadyConnected) {
+        showNotice('WhatsApp is already connected for the selected number. No new pairing code is required.');
+        pairingButton.textContent = 'Connected';
+        return;
+      }
+      if (!pairingReady) throw new Error('WhatsApp is taking longer than expected to initialize. Check the service logs before retrying.');
       const result = await apiRequest('/pairing/request', 'POST', { accountId });
       pairingCode.textContent = result.code;
       pairingCode.style.display = 'block';
