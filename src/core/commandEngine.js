@@ -27,6 +27,7 @@ this.developerIds = new Set(
 
 this.deployerId = this.authorizer.normalizeId(options.deployerId);   
     this.logger = options.logger || console;
+    this.settingsFile = options.settingsFile || null;
     this.commands = new Map();
      this.cooldowns = new Map();
 this.now = options.now || Date.now;
