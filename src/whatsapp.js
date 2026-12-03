@@ -328,6 +328,22 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         isGroup,
         groupMetadata,
         isGroupAdmin,
+        blockContact: async jid => {
+          if (typeof client.updateBlockStatus !== 'function') {
+            throw new Error('WhatsApp contact blocking is unavailable.');
+          }
+          const ownId = normalizeBaileysIdentity(client.user?.id || '');
+          if (ownId && ownId === normalizeBaileysIdentity(jid)) {
+            throw new Error('The bot cannot block its own WhatsApp account.');
+          }
+          return client.updateBlockStatus(jid, 'block');
+        },
+        unblockContact: async jid => {
+          if (typeof client.updateBlockStatus !== 'function') {
+            throw new Error('WhatsApp contact unblocking is unavailable.');
+          }
+          return client.updateBlockStatus(jid, 'unblock');
+        },
         reply: async response => {
           pendingReplyCount++;
           try {
