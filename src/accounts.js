@@ -52,7 +52,7 @@ function createAccountService(supabase) {
     let query = supabase
       .schema('nexabot')
       .from('accounts')
-      .select('id, phone_e164, account_status, created_at')
+      .select('id, phone_e164, account_status')
       .eq('auth_user_id', authUserId);
 
     if (typeof accountId === 'string' && accountId.trim()) {
