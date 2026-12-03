@@ -498,9 +498,21 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
       if (!isOutgoing) await moderateIncomingMessage({ chatId, senderId, participantJid: rawSenderId, text: message.body });
       const access = commandEngine.authorizer?.authorize(senderId);
-      if (!access || !access.allowed) return;
+      if (!access || !access.allowed) {
+        console.info('[WhatsApp] Message ignored by command authorization:', {
+          clientId: client.nexabotAuth?.clientId || null,
+          isOutgoing,
+          authorized: false
+        });
+        return;
+      }
 
       const parsedCommand = commandEngine.parse?.(message.body);
+      console.info('[WhatsApp] Authorized message reached command router:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        isOutgoing,
+        isCommand: Boolean(parsedCommand)
+      });
       const isGroup = typeof chatId === 'string' && chatId.endsWith('@g.us');
       let groupMetadata = null;
       if (isGroup && parsedCommand && typeof client.groupMetadata === 'function') {
@@ -733,7 +745,20 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       ? (client.user?.id || raw.key.participant || chatId)
       : (raw.key.participantPn || raw.key.participant || chatId);
     const body = extractMessageText(raw);
-    if (!body) return;
+    if (!body) {
+      console.info('[WhatsApp] Message event received without readable text:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        fromMe,
+        messageType: Object.keys(unwrapMessageContent(raw.message)).slice(0, 4)
+      });
+      return;
+    }
+    console.info('[WhatsApp] Message decrypted and received:', {
+      clientId: client.nexabotAuth?.clientId || null,
+      fromMe,
+      messageType: Object.keys(unwrapMessageContent(raw.message)).slice(0, 4),
+      hasText: true
+    });
 
     const normalized = {
       fromMe,
@@ -760,6 +785,11 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
   if (client.ev && typeof client.ev.on === 'function') {
     client.ev.on('messages.upsert', event => {
+      console.info('[WhatsApp] Message upsert received:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        eventType: event?.type || 'unspecified',
+        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0
+      });
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) {
