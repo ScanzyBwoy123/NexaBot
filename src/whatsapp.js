@@ -354,10 +354,11 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           return commandEngine.clearCooldownsFor(id);
         },
         downloadQuotedMedia: async sourceMessage => {
+          const commandContent = unwrapMessageContent(sourceMessage?.message);
           const contextInfo =
-            sourceMessage?.message?.extendedTextMessage?.contextInfo ||
-            sourceMessage?.message?.imageMessage?.contextInfo ||
-            sourceMessage?.message?.videoMessage?.contextInfo;
+            commandContent.extendedTextMessage?.contextInfo ||
+            commandContent.imageMessage?.contextInfo ||
+            commandContent.videoMessage?.contextInfo;
           const quotedMessage = contextInfo?.quotedMessage;
           if (!quotedMessage || !contextInfo?.stanzaId) {
             return { unsupported: true };
