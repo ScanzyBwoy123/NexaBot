@@ -1,5 +1,7 @@
 'use strict';
 
+require('./libsignal-log-safety').installLibsignalLogSafety();
+
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -422,7 +424,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
   const bufferedOutgoingMessages = [];
-  const processedStatusIds = new Set();
+  const statusAutomationStates = new Map();
   const antideleteMessageCache = new Map();
   const ANTIDELETE_CACHE_LIMIT = 1000;
   const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -776,45 +778,110 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     await client.sendMessage(ownerJid, { text: `${header}\n\n${body}` });
   }
 
+  function emitStatusAutomationEvent(event, details = {}) {
+    if (typeof handlers.onAutomationEvent !== 'function') return;
+    try { handlers.onAutomationEvent({ event, ...details }); } catch {}
+  }
+
+  function reportStatusAutomationError(error, action) {
+    emitStatusAutomationEvent('action_failed', {
+      action,
+      errorName: error?.name || 'Error'
+    });
+    if (typeof handlers.onAutomationError === 'function') {
+      try { handlers.onAutomationError(error, { action }); } catch {}
+    }
+  }
+
+  function buildStatusJidList(key) {
+    return [...new Set([
+      key?.participant,
+      key?.participantPn,
+      client.user?.id
+    ].filter(value => typeof value === 'string' && value.trim()))];
+  }
+
   async function handleStatusMessage(raw) {
     const key = raw?.key;
     if (!key || key.remoteJid !== 'status@broadcast' || key.fromMe || !key.id) return;
-    const statusId = key.id;
-    if (processedStatusIds.has(statusId)) return;
-    processedStatusIds.add(statusId);
-    if (processedStatusIds.size > 500) processedStatusIds.delete(processedStatusIds.values().next().value);
 
-    try {
-      const settings = readStatusAutomationSettings(commandEngine.settingsFile);
-      if (settings.autoView && typeof client.readMessages === 'function') {
-        try {
-          await client.readMessages([key]);
-        } catch (error) {
-          if (typeof handlers.onAutomationError === 'function') {
-            try { handlers.onAutomationError(error, raw); } catch {}
-          }
-        }
+    const statusId = key.id;
+    let state = statusAutomationStates.get(statusId);
+    if (!state) {
+      state = { viewed: false, reacted: false, complete: false, inFlight: null };
+      statusAutomationStates.set(statusId, state);
+      while (statusAutomationStates.size > 500) {
+        statusAutomationStates.delete(statusAutomationStates.keys().next().value);
       }
-      // WhatsApp permits one reaction from this account per status. autoLike
-      // therefore wins when both status-reaction automations are enabled.
+    }
+    if (state.complete) return;
+    if (state.inFlight) return state.inFlight;
+
+    state.inFlight = (async () => {
+      let settings;
+      try {
+        settings = readStatusAutomationSettings(commandEngine.settingsFile);
+      } catch (error) {
+        reportStatusAutomationError(error, 'settings');
+        return;
+      }
+
+      // WhatsApp permits one reaction from this account per status. AutoLike
+      // therefore takes priority when both reaction settings are enabled.
       const reaction = settings.autoLike
         ? settings.autoLikeEmoji
         : settings.autoReact ? settings.autoReactEmoji : null;
-      if (reaction && typeof client.sendMessage === 'function') {
-        try {
-          await client.sendMessage('status@broadcast', {
-            react: { text: reaction, key }
-          });
-        } catch (error) {
-          if (typeof handlers.onAutomationError === 'function') {
-            try { handlers.onAutomationError(error, raw); } catch {}
+      const wantsView = settings.autoView;
+      const wantsReaction = Boolean(reaction);
+
+      emitStatusAutomationEvent('status_received', {
+        autoViewEnabled: wantsView,
+        reactionEnabled: wantsReaction
+      });
+
+      if (wantsView && !state.viewed) {
+        if (typeof client.readMessages !== 'function') {
+          reportStatusAutomationError(new Error('WhatsApp read-receipt method unavailable.'), 'view');
+        } else {
+          try {
+            await client.readMessages([key]);
+            state.viewed = true;
+            emitStatusAutomationEvent('action_succeeded', { action: 'view' });
+          } catch (error) {
+            reportStatusAutomationError(error, 'view');
           }
         }
       }
-    } catch (error) {
-      if (typeof handlers.onAutomationError === 'function') {
-        try { handlers.onAutomationError(error, raw); } catch {}
+
+      if (wantsReaction && !state.reacted) {
+        if (typeof client.sendMessage !== 'function') {
+          reportStatusAutomationError(new Error('WhatsApp message-send method unavailable.'), 'reaction');
+        } else {
+          const statusJidList = buildStatusJidList(key);
+          if (!statusJidList.length) {
+            reportStatusAutomationError(new Error('Status participant identity unavailable.'), 'reaction');
+          } else {
+            try {
+              await client.sendMessage('status@broadcast', {
+                react: { text: reaction, key }
+              }, { statusJidList });
+              state.reacted = true;
+              emitStatusAutomationEvent('action_succeeded', { action: 'reaction' });
+            } catch (error) {
+              reportStatusAutomationError(error, 'reaction');
+            }
+          }
+        }
       }
+
+      state.complete = (!wantsView || state.viewed) && (!wantsReaction || state.reacted);
+      if (state.complete) emitStatusAutomationEvent('status_completed');
+    })();
+
+    try {
+      await state.inFlight;
+    } finally {
+      state.inFlight = null;
     }
   }
 
@@ -868,7 +935,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       console.info('[WhatsApp] Message upsert received:', {
         clientId: client.nexabotAuth?.clientId || null,
         eventType: event?.type || 'unspecified',
-        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0
+        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0,
+        statusMessageCount: Array.isArray(event?.messages)
+          ? event.messages.filter(message => message?.key?.remoteJid === 'status@broadcast').length
+          : 0
       });
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;

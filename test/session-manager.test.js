@@ -1089,3 +1089,18 @@ test('preserves another connected account when one account stops', async () => {
   assert.equal(firstClient.destroyed, true);
   assert.equal(secondClient.destroyed, false);
 });
+
+
+test('passes safe status automation diagnostics through to WhatsApp startup', async () => {
+  const mock = createMockStartWhatsApp();
+  const manager = createSessionManager({
+    startWhatsApp: mock.startWhatsApp,
+    authRootDir: '.test-auth'
+  });
+  await manager.startSession({
+    accountId: ACCOUNT_A,
+    commandEngine: { handle: async () => {} }
+  });
+  assert.equal(typeof mock.calls[0].options.onAutomationEvent, 'function');
+  assert.equal(typeof mock.calls[0].options.onAutomationError, 'function');
+});

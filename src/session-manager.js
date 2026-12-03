@@ -87,6 +87,21 @@ function createSessionManager(options = {}) {
           if (!session.stopping) {
             session.status = 'disconnected';
           }
+        },
+
+        onAutomationEvent: event => {
+          console.info('[WhatsApp] Status automation:', {
+            accountId,
+            ...event
+          });
+        },
+
+        onAutomationError: (error, context = {}) => {
+          console.warn('[WhatsApp] Status automation failed:', {
+            accountId,
+            action: context.action || 'unknown',
+            errorName: error?.name || 'Error'
+          });
         }
       });
       const client = await session.startPromise;
