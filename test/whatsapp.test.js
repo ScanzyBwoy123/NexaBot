@@ -314,6 +314,48 @@ test('WhatsApp message handler sends replies through the original message', asyn
   assert.equal(replyText, 'Pong!');
   assert.equal(result, 'reply-sent');
 });
+test('Baileys command replies are sent without quoted original messages', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const ev = new EventEmitter();
+  let sentArguments;
+  const client = {
+    ev,
+    sendMessage: async (...args) => {
+      sentArguments = args;
+      return { key: { id: 'unquoted-command-reply' } };
+    }
+  };
+  const response = {
+    text: 'Command response',
+    mentions: ['233241234567@s.whatsapp.net']
+  };
+  const commandEngine = createMockCommandEngine(async data => {
+    await data.reply(response);
+  });
+
+  registerMessageHandler(client, commandEngine);
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: {
+        remoteJid: '233241234567@s.whatsapp.net',
+        fromMe: false,
+        id: 'incoming-command'
+      },
+      message: { conversation: '.menu' }
+    }]
+  });
+
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.ok(sentArguments);
+  assert.equal(sentArguments.length, 2, 'sendMessage must not receive quoted-message options');
+  assert.equal(sentArguments[0], '233241234567@s.whatsapp.net');
+  assert.deepEqual(sentArguments[1], response);
+});
+
 test('WhatsApp message handler propagates reply failures', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
@@ -1576,7 +1618,7 @@ test('Baileys group messages use the participant identity and unwrap ephemeral t
   assert.equal(received.chatId, '120363000000000000@g.us');
 });
 
-test('Baileys reply sends quoted text through the socket', async () => {
+test('Baileys reply sends standalone text without quoted message context', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
   const ev = new EventEmitter();
@@ -1604,5 +1646,5 @@ test('Baileys reply sends quoted text through the socket', async () => {
 
   assert.equal(sent[0], '233241234567@s.whatsapp.net');
   assert.deepEqual(sent[1], { text: 'Pong!' });
-  assert.equal(sent[2].quoted, raw);
+  assert.equal(sent.length, 2);
 });
