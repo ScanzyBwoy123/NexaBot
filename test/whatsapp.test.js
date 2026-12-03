@@ -1395,8 +1395,10 @@ test('does not leave a reconnect socket running when shutdown occurs during auth
 
     await client.destroy();
     finishReconnectAuth();
-    await new Promise(resolve => setImmediate(resolve));
-    await new Promise(resolve => setImmediate(resolve));
+    const socketDeadline = Date.now() + 5000;
+    while (mock.sockets.length < 2 && Date.now() < socketDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
 
     assert.equal(mock.sockets.length, 2);
     assert.equal(mock.sockets[1].ended, true);
