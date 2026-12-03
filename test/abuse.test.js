@@ -53,11 +53,16 @@ test('abuse moderation is disabled by default and preserves unrelated settings',
 test('abuse command is owner-only and toggles persisted settings', async () => {
   const temp = temporarySettings();
   const ownerId = '233554279349';
+  const developerId = '233998877665';
   const deployerId = '233241234567';
-  const engine = createNexaBot({ ownerId, deployerId, developerIds: [], settingsFile: temp.file });
+  const engine = createNexaBot({ ownerId, deployerId, developerIds: [developerId], settingsFile: temp.file });
   try {
-    const denied = await runCommand(engine, '.abuse on', deployerId);
-    assert.equal(denied.result.code, 'OWNER_ONLY');
+    const developerDenied = await runCommand(engine, '.abuse on', developerId);
+    assert.equal(developerDenied.result.code, 'OWNER_ONLY');
+    assert.equal(readAbuseSettings(temp.file).enabled, false);
+
+    const deployerDenied = await runCommand(engine, '.abuse on', deployerId);
+    assert.equal(deployerDenied.result.code, 'OWNER_ONLY');
     assert.equal(readAbuseSettings(temp.file).enabled, false);
 
     const enabled = await runCommand(engine, '.abuse on', ownerId);
@@ -132,7 +137,13 @@ test('enabled abuse moderation warns, reports, and removes repeat group offender
     assert.equal(removals[0][0], '120363000000000000@g.us');
     assert.deepEqual(removals[0][1], ['233111111111@s.whatsapp.net']);
     assert.equal(removals[0][2], 'remove');
-    assert.ok(sent.some(item => item.jid === '233554279349@s.whatsapp.net' && /NexaBot Abuse Alert/.test(item.payload.text)));
+    const ownerAlert = sent.find(item =>
+      item.jid === '233554279349@s.whatsapp.net' &&
+      /NexaBot Abuse Alert/.test(item.payload.text)
+    );
+    assert.ok(ownerAlert, 'Owner should receive an abuse alert');
+    assert.match(ownerAlert.payload.text, /\\n/);
+    assert.doesNotMatch(ownerAlert.payload.text, /\\\\n/);
     assert.ok(sent.some(item => item.jid === '120363000000000000@g.us' && /moderation warning/.test(item.payload.text)));
   } finally {
     temp.cleanup();
