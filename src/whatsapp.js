@@ -3,7 +3,9 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const makeWASocket = require('@whiskeysockets/baileys').default;
+const baileys = require('@whiskeysockets/baileys');
+const makeWASocket = baileys.default;
+const downloadMediaMessage = baileys.downloadMediaMessage;
 const {
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
@@ -13,6 +15,7 @@ const {
 const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
 const { readStatusAutomationSettings } = require('./status-automation');
+const { readAntideleteSettings } = require('./antidelete');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -258,6 +261,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   let pendingReplyCount = 0;
   const bufferedOutgoingMessages = [];
   const processedStatusIds = new Set();
+  const antideleteMessageCache = new Map();
+  const ANTIDELETE_CACHE_LIMIT = 1000;
+  const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -413,6 +419,80 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
   }
 
+
+  function antideleteCacheKey(key) {
+    return key?.remoteJid && key?.id ? `${key.remoteJid}:${key.id}` : null;
+  }
+
+  function cacheIncomingMessage(raw) {
+    if (!raw?.key || raw.key.fromMe || raw.key.remoteJid === 'status@broadcast') return;
+    if (!readAntideleteSettings(commandEngine.settingsFile).enabled) return;
+    const cacheKey = antideleteCacheKey(raw.key);
+    if (!cacheKey) return;
+    const now = Date.now();
+    for (const [key, entry] of antideleteMessageCache) {
+      if (now - entry.cachedAt > ANTIDELETE_CACHE_TTL_MS) antideleteMessageCache.delete(key);
+    }
+    antideleteMessageCache.set(cacheKey, { raw, cachedAt: now });
+    while (antideleteMessageCache.size > ANTIDELETE_CACHE_LIMIT) {
+      antideleteMessageCache.delete(antideleteMessageCache.keys().next().value);
+    }
+  }
+
+  async function forwardRevokedMessage(update) {
+    const protocol = update?.update?.message?.protocolMessage ||
+      update?.message?.protocolMessage;
+    if (!protocol || (protocol.type !== 0 && protocol.type !== 'REVOKE')) return;
+    if (!readAntideleteSettings(commandEngine.settingsFile).enabled) return;
+    const targetKey = protocol.key || update.key;
+    const cacheKey = antideleteCacheKey(targetKey);
+    const cached = cacheKey ? antideleteMessageCache.get(cacheKey) : null;
+    if (!cached || Date.now() - cached.cachedAt > ANTIDELETE_CACHE_TTL_MS) return;
+    antideleteMessageCache.delete(cacheKey);
+
+    const ownerNumber = typeof commandEngine.ownerId === 'string'
+      ? commandEngine.ownerId.replace(/[^0-9]/g, '')
+      : '';
+    if (!/^[1-9]\d{7,14}$/.test(ownerNumber) || typeof client.sendMessage !== 'function') return;
+
+    const original = cached.raw;
+    const chatId = original.key.remoteJid;
+    const senderId = original.key.participantPn || original.key.participant || chatId;
+    let groupName = 'Private chat';
+    if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
+      try { groupName = (await client.groupMetadata(chatId)).subject || 'WhatsApp group'; }
+      catch { groupName = 'WhatsApp group'; }
+    }
+    const header = [
+      '🗑️ *NexaBot Deleted Message Alert*',
+      `Sender: +${String(senderId).split('@')[0].split(':')[0]}`,
+      `Chat: ${groupName}`,
+      `Deleted: ${new Date().toISOString()}`
+    ].join('\n');
+    const ownerJid = `${ownerNumber}@s.whatsapp.net`;
+    const content = unwrapMessageContent(original.message);
+    const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
+      .find(type => content?.[type]);
+    if (mediaType && typeof downloadMediaMessage === 'function') {
+      try {
+        const buffer = await downloadMediaMessage(original, 'buffer', {});
+        const source = content[mediaType];
+        const field = mediaType.replace('Message', '');
+        const payload = { [field]: buffer };
+        if (source.mimetype) payload.mimetype = source.mimetype;
+        if (source.caption) payload.caption = source.caption;
+        if (source.fileName) payload.fileName = source.fileName;
+        await client.sendMessage(ownerJid, { text: header });
+        await client.sendMessage(ownerJid, payload);
+        return;
+      } catch (error) {
+        handlers.onAntideleteError?.(error, original);
+      }
+    }
+    const body = extractMessageText(original) || '[Message content could not be recovered]';
+    await client.sendMessage(ownerJid, { text: `${header}\n\n${body}` });
+  }
+
   async function handleStatusMessage(raw) {
     const key = raw?.key;
     if (!key || key.remoteJid !== 'status@broadcast' || key.fromMe || !key.id) return;
@@ -493,12 +573,18 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) {
+        cacheIncomingMessage(message);
         if (message?.key?.remoteJid === 'status@broadcast') {
           void handleStatusMessage(message);
           continue;
         }
         handleBaileysMessage(message);
       }
+    });
+    client.ev.on('messages.update', updates => {
+      for (const update of updates || []) void forwardRevokedMessage(update).catch(error => {
+        handlers.onAntideleteError?.(error, update);
+      });
     });
   } else {
     // Return the processing promise so callers and tests can await completion.
