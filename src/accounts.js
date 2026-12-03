@@ -79,13 +79,12 @@ function createAccountService(supabase) {
     const { data, error } = await supabase
       .schema('nexabot')
       .from('accounts')
-      .select('id, phone_e164, account_status, created_at')
-      .eq('auth_user_id', authUserId)
+      .select('id, auth_user_id, phone_e164, account_status, created_at')
       .eq('phone_e164', phoneNumber)
       .maybeSingle();
 
     if (error) throw new Error('Account lookup failed.');
-    if (!data) return null;
+    if (!data || data.auth_user_id !== authUserId) return null;
     return {
       id: data.id,
       phoneNumber: data.phone_e164,
@@ -97,12 +96,6 @@ function createAccountService(supabase) {
   async function registerPendingAccount(phoneInput, authUserId) {
     validateAuthUserId(authUserId);
     const phoneNumber = normalizePhoneNumber(phoneInput);
-
-    // Repeated submissions by this user and number are idempotent.
-    const existingAccount = await findAccountForUserAndPhone(authUserId, phoneNumber);
-    if (existingAccount) {
-      return { success: true, existing: true, account: existingAccount };
-    }
 
     const { data, error } = await supabase
       .schema('nexabot')
