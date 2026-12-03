@@ -447,7 +447,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const targetKey = protocol.key || update.key;
     const cacheKey = antideleteCacheKey(targetKey);
     const cached = cacheKey ? antideleteMessageCache.get(cacheKey) : null;
-    if (!cached) return;
+    if (!cached || Date.now() - cached.cachedAt > ANTIDELETE_CACHE_TTL_MS) return;
     antideleteMessageCache.delete(cacheKey);
 
     const ownerNumber = typeof commandEngine.ownerId === 'string'
