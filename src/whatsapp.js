@@ -270,7 +270,6 @@ async function createWhatsAppClient(options = {}) {
     ...(version ? { version } : {}),
     auth: auth.state,
     getMessage: async key => retryStore.get(key?.id),
-    msgRetryCounterCache: new Map(),
     logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
     // Use a Linux Chrome identity for the headless Northflank container.
     // WhatsApp has rejected the macOS/Desktop identity during companion pairing.
