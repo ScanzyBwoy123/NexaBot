@@ -16,6 +16,7 @@ const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
 const { readStatusAutomationSettings } = require('./status-automation');
 const { readAntideleteSettings } = require('./antidelete');
+const { readAbuseSettings, createAbuseTracker } = require('./abuse');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -264,6 +265,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const antideleteMessageCache = new Map();
   const ANTIDELETE_CACHE_LIMIT = 1000;
   const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+  const abuseTracker = createAbuseTracker();
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -290,6 +292,102 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     return true;
   }
 
+  async function moderateIncomingMessage({ chatId, senderId, text }) {
+    if (!readAbuseSettings(commandEngine.settingsFile).enabled) return;
+    if (!chatId || !senderId || !text || commandEngine.parse?.(text)) return;
+
+    const access = commandEngine.authorizer?.authorize(senderId);
+    if (access?.isOwner || access?.isDeveloper || access?.isDeployer) return;
+
+    const isGroup = chatId.endsWith('@g.us');
+    let metadata = null;
+    if (isGroup && typeof client.groupMetadata === 'function') {
+      try {
+        metadata = await client.groupMetadata(chatId);
+      } catch (error) {
+        handlers.onAbuseError?.(error, { chatId, senderId });
+      }
+    }
+
+    const normalizedSender = normalizeBaileysIdentity(senderId);
+    const senderParticipant = metadata?.participants?.find(participant => {
+      const participantId = normalizeBaileysIdentity(
+        participant.id || participant.phoneNumber
+      );
+      return participantId === normalizedSender;
+    });
+    if (senderParticipant?.admin === 'admin' || senderParticipant?.admin === 'superadmin') return;
+
+    const offence = abuseTracker.record({ chatId, senderId: normalizedSender, text });
+    if (!offence) return;
+
+    const number = String(senderId).split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+    const preview = String(text).replace(/\\s+/g, ' ').slice(0, 240);
+    const ownerId = typeof commandEngine.ownerId === 'string'
+      ? commandEngine.ownerId.replace(/[^0-9]/g, '')
+      : '';
+    const ownerJid = /^[1-9]\\d{7,14}$/.test(ownerId)
+      ? `${ownerId}@s.whatsapp.net`
+      : null;
+    const reason = offence.type.replace(/_/g, ' ');
+
+    if (typeof client.sendMessage === 'function') {
+      const warning = offence.remove
+        ? '⚠️ Final warning: repeated abusive or spam behaviour has been detected.'
+        : `⚠️ NexaBot moderation warning (${offence.offenceCount}/3): abusive or spam behaviour is not allowed.`;
+      try {
+        await client.sendMessage(chatId, {
+          text: isGroup ? `@${number} ${warning}` : warning,
+          ...(isGroup && number ? { mentions: [senderId] } : {})
+        });
+      } catch (error) {
+        handlers.onAbuseError?.(error, { chatId, senderId });
+      }
+    }
+
+    let removed = false;
+    let removalNote = 'No group removal was performed.';
+    if (isGroup && offence.remove) {
+      const botId = normalizeBaileysIdentity(client.user?.id || '');
+      const botParticipant = metadata?.participants?.find(participant =>
+        normalizeBaileysIdentity(participant.id || participant.phoneNumber) === botId
+      );
+      const botIsAdmin = botParticipant?.admin === 'admin' || botParticipant?.admin === 'superadmin';
+      if (botIsAdmin && typeof client.groupParticipantsUpdate === 'function') {
+        try {
+          await client.groupParticipantsUpdate(chatId, [senderId], 'remove');
+          removed = true;
+          removalNote = 'Repeat offender removed from the group. A group admin must re-add them; WhatsApp does not support timed removal.';
+        } catch (error) {
+          removalNote = `Removal failed: ${error?.message || 'WhatsApp action unavailable'}`;
+          handlers.onAbuseError?.(error, { chatId, senderId });
+        }
+      } else {
+        removalNote = 'Repeat offence reached the removal threshold, but NexaBot is not a group admin or removal is unavailable.';
+      }
+    }
+
+    if (ownerJid && typeof client.sendMessage === 'function') {
+      try {
+        await client.sendMessage(ownerJid, {
+          text: [
+            '🚨 *NexaBot Abuse Alert*',
+            `Sender: +${number || 'Unavailable'}`,
+            `Chat: ${isGroup ? 'Group' : 'Private chat'}`,
+            `Chat ID: ${chatId}`,
+            `Detection: ${reason}`,
+            `Offence: ${offence.offenceCount}/3 within 10 minutes`,
+            `Action: ${removed ? 'Removed from group' : removalNote}`,
+            `Message: ${preview || '[No text]'}`,
+            `Detected: ${new Date().toISOString()}`
+          ].join('\\n')
+        });
+      } catch (error) {
+        handlers.onAbuseError?.(error, { chatId, senderId });
+      }
+    }
+  }
+
   async function processMessage(message, isOutgoing = false) {
     if (!message || typeof message.body !== 'string' || !message.body.trim()) return;
     if (isOutgoing && !message.fromMe) return;
@@ -307,6 +405,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         const resolved = await identityResolver.resolve(rawSenderId);
         if (resolved) senderId = normalizeBaileysIdentity(resolved.pn);
       }
+      if (!isOutgoing) await moderateIncomingMessage({ chatId, senderId, text: message.body });
       const access = commandEngine.authorizer?.authorize(senderId);
       if (!access || !access.allowed) return;
 
