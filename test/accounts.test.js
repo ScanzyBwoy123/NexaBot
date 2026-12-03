@@ -129,6 +129,7 @@ test('account lookup is scoped to both the authenticated user and account ID', a
   const ownerId = '11111111-1111-4111-8111-111111111111';
   const otherId = '22222222-2222-4222-8222-222222222222';
   const created = await service.registerPendingAccount('233241234567', ownerId);
+  await service.registerPendingAccount('233241234568', ownerId);
 
   assert.equal((await service.getAccountForUser(ownerId, created.account.id)).id, created.account.id);
   assert.equal(await service.getAccountForUser(otherId, created.account.id), null);
