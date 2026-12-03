@@ -283,3 +283,27 @@ test('Baileys admin check still rejects a mapped non-administrator', async () =>
   await new Promise(resolve => setImmediate(resolve));
   assert.match(sent?.[1]?.text || '', /Only a group administrator/);
 });
+
+
+test('.owner and .ownerinfo publish Junior Dangote contact details', async () => {
+  const engine = createGroupEngine();
+  let ownerReply;
+  let contactReply;
+  await engine.handle({ text: '.owner', senderId: '233240000001', reply: async message => { ownerReply = message; } });
+  await engine.handle({ text: '.ownerinfo', senderId: '233240000001', reply: async message => { contactReply = message; } });
+  assert.match(ownerReply, /Junior Dangote/);
+  assert.match(contactReply, /herokujunior1@gmail\.com/);
+  assert.match(contactReply, /\+233 55 427 9349/);
+});
+
+test('.about, .support, .privacy and .terms provide public bot guidance', async () => {
+  const engine = createGroupEngine();
+  const replies = {};
+  for (const command of ['about', 'support', 'privacy', 'terms']) {
+    await engine.handle({ text: '.' + command, senderId: '233240000001', reply: async message => { replies[command] = message; } });
+  }
+  assert.match(replies.about, /WhatsApp automation assistant/);
+  assert.match(replies.support, /herokujunior1@gmail\.com/);
+  assert.match(replies.privacy, /retention depend/);
+  assert.match(replies.terms, /spam/);
+});
