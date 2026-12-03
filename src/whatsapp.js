@@ -493,7 +493,8 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) {
-        if (message?.key?.remoteJid === 'status@broadcast') {\n          void handleStatusMessage(message);
+        if (message?.key?.remoteJid === 'status@broadcast') {
+          void handleStatusMessage(message);
           continue;
         }
         handleBaileysMessage(message);
