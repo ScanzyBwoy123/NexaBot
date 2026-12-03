@@ -338,7 +338,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       try {
         await client.sendMessage(chatId, {
           text: isGroup ? `@${number} ${warning}` : warning,
-          ...(isGroup && number ? { mentions: [senderId] } : {})
+          ...(isGroup && number ? { mentions: [participantJid || senderId] } : {})
         });
       } catch (error) {
         handlers.onAbuseError?.(error, { chatId, senderId });
