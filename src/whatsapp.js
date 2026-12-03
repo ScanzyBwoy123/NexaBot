@@ -424,7 +424,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     try {
       const settings = readStatusAutomationSettings(commandEngine.settingsFile);
       if (settings.autoView && typeof client.readMessages === 'function') {
-        await client.readMessages([key]);
+        try {
+          await client.readMessages([key]);
+        } catch (error) {
+          if (typeof handlers.onAutomationError === 'function') {
+            try { handlers.onAutomationError(error, raw); } catch {}
+          }
+        }
       }
       // WhatsApp permits one reaction from this account per status. autoLike
       // therefore wins when both status-reaction automations are enabled.
@@ -432,9 +438,15 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         ? settings.autoLikeEmoji
         : settings.autoReact ? settings.autoReactEmoji : null;
       if (reaction && typeof client.sendMessage === 'function') {
-        await client.sendMessage('status@broadcast', {
-          react: { text: reaction, key }
-        });
+        try {
+          await client.sendMessage('status@broadcast', {
+            react: { text: reaction, key }
+          });
+        } catch (error) {
+          if (typeof handlers.onAutomationError === 'function') {
+            try { handlers.onAutomationError(error, raw); } catch {}
+          }
+        }
       }
     } catch (error) {
       if (typeof handlers.onAutomationError === 'function') {
