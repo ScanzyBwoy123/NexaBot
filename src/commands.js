@@ -1,12 +1,13 @@
 'use strict';
 
 const fs = require('node:fs');
-const path = require('node:path');\nconst { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
+const path = require('node:path');
+const { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
 
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
-  ['autoreact', 'Automatically react to configured messages.', 'deployer'],
+  ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
   ['antidelete', 'Preserve locally received messages where supported.', 'deployer'],
   ['abuse', 'Configure abusive-message filtering.', 'deployer'],
@@ -35,7 +36,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -99,7 +100,7 @@ function createCommands(options = {}) {
         execute = async ({ args }) => {
           const current = readStatusAutomationSettings(options.settingsFile);
           const setting = name === 'autoview' ? 'autoView' : name === 'autolike' ? 'autoLike' : 'autoReact';
-          const emojiSetting = name === 'autolike' ? 'autoLikeEmoji' : 'autoReactEmoji';
+          const emojiSetting = name === 'autolike' ? 'autoLikeEmoji' : name === 'autoreact' ? 'autoReactEmoji' : null;
           const requested = (args[0] || '').toLowerCase();
           if (!requested) {
             const enabled = current[setting] ? 'ON' : 'OFF';
