@@ -383,7 +383,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             `Action: ${removed ? 'Removed from group' : removalNote}`,
             `Message: ${preview || '[No text]'}`,
             `Detected: ${new Date().toISOString()}`
-          ].join('\\n')
+          ].join('\n')
         });
       } catch (error) {
         handlers.onAbuseError?.(error, { chatId, senderId });
