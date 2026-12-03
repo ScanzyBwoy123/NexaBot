@@ -935,7 +935,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       console.info('[WhatsApp] Message upsert received:', {
         clientId: client.nexabotAuth?.clientId || null,
         eventType: event?.type || 'unspecified',
-        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0
+        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0,
+        statusMessageCount: Array.isArray(event?.messages)
+          ? event.messages.filter(message => message?.key?.remoteJid === 'status@broadcast').length
+          : 0
       });
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
