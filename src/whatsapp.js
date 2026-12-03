@@ -626,15 +626,15 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           pendingReplyCount++;
           try {
             let sentMessage;
-            if (typeof message.reply === 'function') {
+            const payload = typeof response === 'string' ? { text: response } : response;
+            if (typeof client.sendMessage === 'function') {
+              // Send command responses as standalone messages. Quoted replies can
+              // trigger a separate WhatsApp decryption dependency on the original
+              // message, so keep command delivery independent of that context.
+              sentMessage = await client.sendMessage(chatId, payload);
+            } else if (typeof message.reply === 'function') {
+              // Compatibility fallback for legacy clients without sendMessage.
               sentMessage = await message.reply(response);
-            } else if (typeof client.sendMessage === 'function') {
-              const payload = typeof response === 'string' ? { text: response } : response;
-              sentMessage = await client.sendMessage(
-                chatId,
-                payload,
-                { quoted: message.raw }
-              );
             } else {
               throw new Error('WhatsApp reply transport is unavailable.');
             }
@@ -809,8 +809,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       id: { _serialized: raw.key.id },
       reply: async response => client.sendMessage(
         chatId,
-        typeof response === 'string' ? { text: response } : response,
-        { quoted: raw }
+        typeof response === 'string' ? { text: response } : response
       )
     };
 
