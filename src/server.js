@@ -133,7 +133,9 @@ function createRequestHandler(options = {}) {
   return async (req, res) => {
    try {
      if (applyCors(req, res)) return;
-     const requestPath = new URL(req.url, 'http://localhost').pathname.replace(/\/+$/, '') || '/';
+     const requestUrl = new URL(req.url, 'http://localhost');
+     const requestPath = requestUrl.pathname.replace(/\/+$/, '') || '/';
+     const accountIdFromQuery = requestUrl.searchParams.get('accountId');
 
       if (req.method === 'GET' && requestPath === '/health') {
         res.writeHead(200, {
@@ -147,6 +149,30 @@ function createRequestHandler(options = {}) {
           service: 'NexaBot'
         }));
 
+        return;
+      }
+      if (req.method === 'GET' && requestPath === '/accounts') {
+        const sendJson = (status, data) => {
+          res.writeHead(status, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store'
+          });
+          res.end(JSON.stringify(data));
+        };
+        const authorization = req.headers.authorization || '';
+        const accessToken = authorization.startsWith('Bearer ')
+          ? authorization.slice(7).trim()
+          : '';
+        const user = supabaseAuth
+          ? await supabaseAuth.verifyAccessToken(accessToken)
+          : null;
+        if (!user) {
+          sendJson(401, { success: false, error: 'Unauthorized' });
+          return;
+        }
+        const accountService = createAccountService(options.supabase);
+        const accounts = await accountService.getAccountsForUser(user.id);
+        sendJson(200, { success: true, accounts });
         return;
       }
       if (req.method === 'POST' && requestPath === '/session/start') {
@@ -195,8 +221,9 @@ function createRequestHandler(options = {}) {
     return;
   }
 
+  const body = await readJsonBody(req);
   const accountService = createAccountService(options.supabase);
-  const account = await accountService.getAccountForUser(user.id);
+  const account = await accountService.getAccountForUser(user.id, body.accountId);
 
   if (!account) {
     sendJson(404, {
@@ -275,7 +302,7 @@ function createRequestHandler(options = {}) {
           ? createAccountService(options.supabase)
           : null;
         const account = accountService
-          ? await accountService.getAccountForUser(user.id)
+          ? await accountService.getAccountForUser(user.id, accountIdFromQuery || undefined)
           : null;
 
         if (!account) {
@@ -337,7 +364,7 @@ function createRequestHandler(options = {}) {
         }
 
         const accountService = createAccountService(options.supabase);
-        const account = await accountService.getAccountForUser(user.id);
+        const account = await accountService.getAccountForUser(user.id, body.accountId);
         if (!account) {
           sendJson(404, { success: false, error: 'NexaBot account not found.' });
           return;
@@ -476,12 +503,13 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-                const accountService = options.supabase
+                const body = await readJsonBody(req);
+        const accountService = options.supabase
           ? createAccountService(options.supabase)
           : null;
 
         const account = accountService
-          ? await accountService.getAccountForUser(user.id)
+          ? await accountService.getAccountForUser(user.id, body.accountId)
           : null;
 
         if (!account) {
