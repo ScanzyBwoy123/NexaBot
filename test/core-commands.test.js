@@ -23,13 +23,13 @@ test('menu lists active commands vertically without ordinary descriptions', asyn
 
   assert.equal(result.ok, true);
   assert.match(menu, /NexaBot Command Menu/);
-  assert.match(menu, /\\.autolike\\n\\.autoreact/);
-  assert.match(menu, /\\.autoview/);
-  assert.match(menu, /\\.owner — Show configured owner information\\./);
+  assert.match(menu, /\.autolike\n\.autoreact/);
+  assert.match(menu, /\.autoview/);
+  assert.match(menu, /\.owner — Show configured owner information\./);
   assert.doesNotMatch(menu, /Available now|In development/);
-  assert.doesNotMatch(menu, /\\.ping —|\\.report —|\\.autolike —/);
-  assert.match(menu, /Use \\.help <command> for command details/);
-  assert.doesNotMatch(menu, /\\.vv\\n/);
+  assert.doesNotMatch(menu, /\.ping —|\.report —|\.autolike —/);
+  assert.match(menu, /Use \.help <command> for command details/);
+  assert.doesNotMatch(menu, /\.vv\n/);
 });
 
 test('help explains a working command and labels unfinished commands', async () => {
