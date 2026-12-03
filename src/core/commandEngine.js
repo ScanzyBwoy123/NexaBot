@@ -13,9 +13,11 @@ if (
   throw new Error('Invalid command prefix.');
 }
      this.authorizer = createAuthorizer({
+  ownerId: options.ownerId,
   developerIds: options.developerIds,
   deployerId: options.deployerId
 });
+this.ownerId = this.authorizer.normalizeId(options.ownerId);
 
 this.developerIds = new Set(
   (options.developerIds || [])
@@ -60,7 +62,7 @@ if (
 ) {
   throw new Error('Invalid cooldown value.');
 }
-    if (!['developer', 'deployer'].includes(command.permission)) {
+    if (!['owner', 'developer', 'deployer'].includes(command.permission)) {
       throw new Error(`Invalid permission for ${name}.`);
     }
 
@@ -198,9 +200,15 @@ if (new Set(names).size !== names.length) {
     const access = this.authorizer.authorize(senderId);
 const sender = access.sender;
 const isDeveloper = access.isDeveloper;
+const isOwner = access.isOwner;
 
 // Developer has full access to every command.
-if (command.permission === 'developer' && !isDeveloper) {
+if (command.permission === 'owner' && !isOwner) {
+  await send('This command is restricted to the NexaBot owner.');
+  return { handled: true, ok: false, code: 'OWNER_ONLY' };
+}
+
+if (command.permission === 'developer' && !isDeveloper && !isOwner) {
   await send('This command is restricted to the NexaBot developer.');
 
   return {
@@ -214,7 +222,8 @@ if (command.permission === 'developer' && !isDeveloper) {
 if (
   command.permission === 'deployer' &&
   !access.isDeveloper &&
-  !access.isDeployer
+  !access.isDeployer &&
+  !isOwner
 ) {
   await send('This command is restricted to the bot deployer.');
 

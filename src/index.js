@@ -16,16 +16,10 @@ function readSavedPrefix(settingsFile) {
 }
 
 function createNexaBot(options = {}) {
-  const developerIds =
-    options.developerIds ??
-    (process.env.DEVELOPER_IDS ?? '')
-      .split(',')
-      .map(id => id.trim())
-      .filter(Boolean);
-  const deployerId =
-    options.deployerId ??
-    process.env.DEPLOYER_ID ??
-    '';
+  const developerIds = options.developerIds ??
+    (process.env.DEVELOPER_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
+  const deployerId = options.deployerId ?? process.env.DEPLOYER_ID ?? '';
+  const ownerId = options.ownerId ?? process.env.OWNER_ID ?? '';
 
   const savedPrefix = readSavedPrefix(options.settingsFile);
   const initialPrefix = options.prefix ?? savedPrefix ?? process.env.COMMAND_PREFIX ?? '.';
@@ -43,6 +37,7 @@ function createNexaBot(options = {}) {
 
   engine = new CommandEngine({
     prefix: initialPrefix,
+    ownerId,
     developerIds,
     deployerId,
     logger: options.logger,
@@ -52,9 +47,4 @@ function createNexaBot(options = {}) {
   return engine;
 }
 
-module.exports = {
-  CommandEngine,
-  createNexaBot,
-  buildCommands,
-  readSavedPrefix
-};
+module.exports = { CommandEngine, createNexaBot, buildCommands, readSavedPrefix };
