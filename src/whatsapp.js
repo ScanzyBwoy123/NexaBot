@@ -322,11 +322,11 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     if (!offence) return;
 
     const number = String(senderId).split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
-    const preview = String(text).replace(/\\s+/g, ' ').slice(0, 240);
+    const preview = String(text).replace(/\s+/g, ' ').slice(0, 240);
     const ownerId = typeof commandEngine.ownerId === 'string'
       ? commandEngine.ownerId.replace(/[^0-9]/g, '')
       : '';
-    const ownerJid = /^[1-9]\\d{7,14}$/.test(ownerId)
+    const ownerJid = /^[1-9]\d{7,14}$/.test(ownerId)
       ? `${ownerId}@s.whatsapp.net`
       : null;
     const reason = offence.type.replace(/_/g, ' ');
