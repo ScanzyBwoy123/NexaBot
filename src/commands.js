@@ -150,13 +150,14 @@ function createCommands(options = {}) {
           const prefix = getPrefix();
           const available = plannedCommands
             .filter(([commandName]) => activeCommands.has(commandName))
-            .map(([commandName, commandDescription]) => `${prefix}${commandName} — ${commandDescription}`);
-          const developing = plannedCommands
-            .filter(([commandName]) => !activeCommands.has(commandName))
-            .map(([commandName]) => `${prefix}${commandName}`);
+            .map(([commandName]) => commandName === 'owner'
+              ? `${prefix}${commandName} — Show configured owner information.`
+              : `${prefix}${commandName}`);
           return { message: [
-            '🤖 *NexaBot Command Menu*', '', '*Available now*', ...available,
-            '', '*In development*', developing.join(', '), '',
+            '🤖 *NexaBot Command Menu*',
+            '',
+            ...available,
+            '',
             `Use ${prefix}help <command> for command details.`
           ].join('\n') };
         };
