@@ -31,9 +31,11 @@ test('menu lists working commands separately from commands in development', asyn
 test('help explains a working command and labels unfinished commands', async () => {
   const engine = createNexaBot({ deployerId: DEPLOYER_ID });
   const working = await run(engine, '.help ping');
-  const unfinished = await run(engine, '.help vv');
+  const available = await run(engine, '.help vv');
+  const unfinished = await run(engine, '.help antidelete');
 
   assert.match(working.replies[0], /Available now/);
+  assert.match(available.replies[0], /Available now/);
   assert.match(unfinished.replies[0], /In development/);
 });
 
