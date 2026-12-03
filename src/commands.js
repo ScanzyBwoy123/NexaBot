@@ -26,7 +26,7 @@ const plannedCommands = [
   ['groupinfo', 'Show group information.', 'deployer'],
   ['admins', 'List group administrators.', 'deployer'],
   ['tagall', 'Mention group members.', 'deployer'],
-  ['clear', 'Clear temporary command data.', 'deployer'],
+  ['clear', 'Clear this account\'s temporary command cooldowns.', 'owner'],
   ['report', 'Submit a bot report.', 'deployer'],
   ['setprefix', 'Change this account command prefix.', 'deployer'],
   ['ownerinfo', 'Show configured owner contact information.', 'deployer']
@@ -35,7 +35,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock'
+  'block', 'unblock', 'clear', 'report'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -220,6 +220,37 @@ function createCommands(options = {}) {
               mentions: mentionable.map(participant => participant.id)
             }
           };
+        };
+        break;
+      case 'report':
+        execute = async ({ args, senderId, chatId, isGroup, sendOwnerReport }) => {
+          const reportText = args.join(' ').trim();
+          if (!reportText) {
+            return { message: `Usage: ${getPrefix()}report <describe the problem>` };
+          }
+          if (reportText.length > 1000) {
+            return { message: 'Reports are limited to 1000 characters.' };
+          }
+          if (typeof sendOwnerReport !== 'function') {
+            return { message: 'The owner report service is unavailable right now.' };
+          }
+          await sendOwnerReport({
+            senderId,
+            chatId,
+            isGroup: Boolean(isGroup),
+            report: reportText,
+            submittedAt: new Date().toISOString()
+          });
+          return { message: '✅ Your report has been sent privately to the NexaBot owner.' };
+        };
+        break;
+      case 'clear':
+        execute = async ({ senderId, clearCooldownsFor }) => {
+          if (typeof clearCooldownsFor !== 'function') {
+            return { message: 'Temporary command data could not be cleared.' };
+          }
+          const cleared = clearCooldownsFor(senderId);
+          return { message: `✅ Cleared ${cleared} temporary command cooldown entr${cleared === 1 ? 'y' : 'ies'} for your account. WhatsApp sessions and messages were not changed.` };
         };
         break;
       case 'block':
