@@ -51,7 +51,7 @@ function classifyAbusiveMessage(value) {
   const words = normalized.match(/[a-z]+/g) || [];
   const abusiveTerm = ABUSIVE_TERMS.find(term => words.includes(term));
   if (abusiveTerm) return { type: 'abusive_language', matchedTerm: abusiveTerm };
-  const links = normalized.match(/https?:\\/\\/|www\\./g) || [];
+  const links = normalized.match(/https?:\/\/|www\./g) || [];
   if (links.length >= 3) return { type: 'spam_links', matchedTerm: null };
   return null;
 }
