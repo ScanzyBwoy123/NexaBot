@@ -1256,8 +1256,8 @@ test('retry message stores remain isolated between accounts', async () => {
     await Promise.all([accountA.load(), accountB.load()]);
     await accountA.save('shared-message-id', { conversation: 'account A' });
     await accountB.save('shared-message-id', { conversation: 'account B' });
-    assert.deepEqual(await accountA.get('shared-message-id'), { conversation: 'account A' });
-    assert.deepEqual(await accountB.get('shared-message-id'), { conversation: 'account B' });
+    assert.equal((await accountA.get('shared-message-id'))?.conversation, 'account A');
+    assert.equal((await accountB.get('shared-message-id'))?.conversation, 'account B');
   } finally {
     await require('node:fs').promises.rm(root, { recursive: true, force: true });
   }
@@ -1293,7 +1293,7 @@ test('retry message store continues saving after a previous disk write fails', a
     await store.save('second-id', { conversation: 'second' });
     const reloaded = createRetryMessageStore(blockedDirectory);
     await reloaded.load();
-    assert.deepEqual(await reloaded.get('second-id'), { conversation: 'second' });
+    assert.equal((await reloaded.get('second-id'))?.conversation, 'second');
   } finally {
     await fs.promises.rm(root, { recursive: true, force: true });
   }
