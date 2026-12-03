@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const baileys = require('@whiskeysockets/baileys');
+const proto = baileys.proto;
 const makeWASocket = baileys.default;
 const downloadMediaMessage = baileys.downloadMediaMessage;
 const {
@@ -137,6 +138,80 @@ async function buildAuthDirectoryManifest(rootDir) {
   return manifest;
 }
 
+function createRetryMessageStore(directory, options = {}) {
+  const filePath = path.join(directory, 'retry-messages.json');
+  const maxEntries = Number.isInteger(options.maxEntries) ? options.maxEntries : 500;
+  const ttlMs = Number.isFinite(options.ttlMs) ? options.ttlMs : 7 * 24 * 60 * 60 * 1000;
+  const entries = new Map();
+  let writeQueue = Promise.resolve();
+
+  async function load() {
+    try {
+      const saved = JSON.parse(await fs.promises.readFile(filePath, 'utf8'));
+      const now = Date.now();
+      for (const item of Array.isArray(saved) ? saved : []) {
+        if (item && typeof item.id === 'string' && typeof item.payload === 'string' &&
+            Number.isFinite(item.savedAt) && now - item.savedAt <= ttlMs) {
+          entries.set(item.id, item);
+        }
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.warn('[WhatsApp] Retry message cache could not be loaded:', error.message);
+      }
+    }
+  }
+
+  async function persist() {
+    const data = JSON.stringify([...entries.values()]);
+    const temporaryPath = filePath + '.tmp';
+    // A failed disk write must not permanently poison the queue.
+    writeQueue = writeQueue.catch(() => {}).then(async () => {
+      await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
+      await fs.promises.writeFile(temporaryPath, data, { mode: 0o600 });
+      await fs.promises.rename(temporaryPath, filePath);
+    });
+    return writeQueue;
+  }
+
+  async function save(id, message) {
+    if (typeof id !== 'string' || !id || !message) return;
+    let payload;
+    try {
+      if (proto?.Message?.encode) {
+        payload = Buffer.from(proto.Message.encode(message).finish()).toString('base64');
+      } else {
+        payload = Buffer.from(JSON.stringify(message)).toString('base64');
+      }
+    } catch (error) {
+      console.warn('[WhatsApp] Retry message could not be serialized:', error.message);
+      return;
+    }
+    entries.set(id, { id, payload, savedAt: Date.now() });
+    while (entries.size > maxEntries) entries.delete(entries.keys().next().value);
+    try { await persist(); } catch (error) {
+      console.warn('[WhatsApp] Retry message cache could not be saved:', error.message);
+    }
+  }
+
+  async function get(id) {
+    const item = entries.get(id);
+    if (!item || Date.now() - item.savedAt > ttlMs) {
+      if (item) entries.delete(id);
+      return undefined;
+    }
+    try {
+      const bytes = Buffer.from(item.payload, 'base64');
+      return proto?.Message?.decode ? proto.Message.decode(bytes) : JSON.parse(bytes.toString('utf8'));
+    } catch (error) {
+      console.warn('[WhatsApp] Retry message cache entry could not be decoded:', error.message);
+      return undefined;
+    }
+  }
+
+  return { load, save, get };
+}
+
 async function createWhatsAppClient(options = {}) {
   const authDir = path.resolve(
     options.authDir ||
@@ -189,10 +264,13 @@ async function createWhatsAppClient(options = {}) {
 
   await fs.promises.mkdir(baileysAuthDir, { recursive: true });
   const auth = await useMultiFileAuthState(baileysAuthDir);
+  const retryStore = createRetryMessageStore(path.join(authDir, 'retry-message-store'));
+  await retryStore.load();
   const version = await resolveBaileysVersion(options);
   const socket = makeWASocket({
     ...(version ? { version } : {}),
     auth: auth.state,
+    getMessage: async key => retryStore.get(key?.id),
     logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
     // Use a Linux Chrome identity for the headless Northflank container.
     // WhatsApp has rejected the macOS/Desktop identity during companion pairing.
@@ -205,11 +283,21 @@ async function createWhatsAppClient(options = {}) {
     keepAliveIntervalMs: 25000
   });
 
+  if (typeof socket.sendMessage === 'function') {
+    const originalSendMessage = socket.sendMessage.bind(socket);
+    socket.sendMessage = async (...args) => {
+      const sent = await originalSendMessage(...args);
+      if (sent?.key?.id && sent.message) await retryStore.save(sent.key.id, sent.message);
+      return sent;
+    };
+  }
+
   socket.nexabotAuth = {
     state: auth.state,
     saveCreds: auth.saveCreds,
     directory: baileysAuthDir,
-    clientId
+    clientId,
+    retryStore
   };
   return socket;
 }
@@ -410,9 +498,21 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
       if (!isOutgoing) await moderateIncomingMessage({ chatId, senderId, participantJid: rawSenderId, text: message.body });
       const access = commandEngine.authorizer?.authorize(senderId);
-      if (!access || !access.allowed) return;
+      if (!access || !access.allowed) {
+        console.info('[WhatsApp] Message ignored by command authorization:', {
+          clientId: client.nexabotAuth?.clientId || null,
+          isOutgoing,
+          authorized: false
+        });
+        return;
+      }
 
       const parsedCommand = commandEngine.parse?.(message.body);
+      console.info('[WhatsApp] Authorized message reached command router:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        isOutgoing,
+        isCommand: Boolean(parsedCommand)
+      });
       const isGroup = typeof chatId === 'string' && chatId.endsWith('@g.us');
       let groupMetadata = null;
       if (isGroup && parsedCommand && typeof client.groupMetadata === 'function') {
@@ -645,7 +745,20 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       ? (client.user?.id || raw.key.participant || chatId)
       : (raw.key.participantPn || raw.key.participant || chatId);
     const body = extractMessageText(raw);
-    if (!body) return;
+    if (!body) {
+      console.info('[WhatsApp] Message event received without readable text:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        fromMe,
+        messageType: Object.keys(unwrapMessageContent(raw.message)).slice(0, 4)
+      });
+      return;
+    }
+    console.info('[WhatsApp] Message decrypted and received:', {
+      clientId: client.nexabotAuth?.clientId || null,
+      fromMe,
+      messageType: Object.keys(unwrapMessageContent(raw.message)).slice(0, 4),
+      hasText: true
+    });
 
     const normalized = {
       fromMe,
@@ -672,6 +785,11 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
   if (client.ev && typeof client.ev.on === 'function') {
     client.ev.on('messages.upsert', event => {
+      console.info('[WhatsApp] Message upsert received:', {
+        clientId: client.nexabotAuth?.clientId || null,
+        eventType: event?.type || 'unspecified',
+        messageCount: Array.isArray(event?.messages) ? event.messages.length : 0
+      });
       // Ignore history append events so old commands are never replayed.
       if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) {
@@ -886,5 +1004,6 @@ module.exports = {
   startWhatsApp,
   requestPairingCode,
   normalizeBaileysIdentity,
-  extractMessageText
+  extractMessageText,
+  createRetryMessageStore
 };

@@ -1182,7 +1182,7 @@ function loadWhatsAppWithBaileysMock(options = {}) {
           socket.requestedPhone = number;
           return '12345678';
         },
-        sendMessage: async () => ({ key: { id: 'sent-message' } }),
+        sendMessage: async () => ({ key: { id: 'sent-message' }, message: { conversation: 'saved payload' } }),
         end: error => { socket.ended = true; socket.endError = error; }
       };
       socket.options = socketOptions;
@@ -1229,6 +1229,95 @@ function loadWhatsAppWithBaileysMock(options = {}) {
     cleanup() { delete require.cache[modulePath]; }
   };
 }
+
+
+
+test('retry message store survives a process restart', async () => {
+  const root = path.join(require('node:os').tmpdir(), 'nexabot-retry-restart-' + process.pid);
+  const { createRetryMessageStore } = require('../src/whatsapp');
+  try {
+    const first = createRetryMessageStore(root);
+    await first.load();
+    await first.save('persisted-id', { conversation: 'persisted payload' });
+    const restarted = createRetryMessageStore(root);
+    await restarted.load();
+    assert.equal((await restarted.get('persisted-id'))?.conversation, 'persisted payload');
+  } finally {
+    await require('node:fs').promises.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('retry message stores remain isolated between accounts', async () => {
+  const root = path.join(require('node:os').tmpdir(), 'nexabot-retry-isolation-' + process.pid);
+  const { createRetryMessageStore } = require('../src/whatsapp');
+  const accountA = createRetryMessageStore(path.join(root, 'account-a'));
+  const accountB = createRetryMessageStore(path.join(root, 'account-b'));
+  try {
+    await Promise.all([accountA.load(), accountB.load()]);
+    await accountA.save('shared-message-id', { conversation: 'account A' });
+    await accountB.save('shared-message-id', { conversation: 'account B' });
+    assert.equal((await accountA.get('shared-message-id'))?.conversation, 'account A');
+    assert.equal((await accountB.get('shared-message-id'))?.conversation, 'account B');
+  } finally {
+    await require('node:fs').promises.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('retry message store rejects expired entries', async () => {
+  const root = path.join(require('node:os').tmpdir(), 'nexabot-retry-expiry-' + process.pid);
+  const { createRetryMessageStore } = require('../src/whatsapp');
+  try {
+    const store = createRetryMessageStore(root, { ttlMs: 1 });
+    await store.load();
+    await store.save('expired-id', { conversation: 'old payload' });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(await store.get('expired-id'), undefined);
+  } finally {
+    await require('node:fs').promises.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('retry message store continues saving after a previous disk write fails', async () => {
+  const root = path.join(require('node:os').tmpdir(), 'nexabot-retry-write-recovery-' + process.pid);
+  const { createRetryMessageStore } = require('../src/whatsapp');
+  const fs = require('node:fs');
+  try {
+    await fs.promises.mkdir(root, { recursive: true });
+    await fs.promises.writeFile(path.join(root, 'retry-messages.json'), 'not a directory');
+    const blockedDirectory = path.join(root, 'blocked');
+    await fs.promises.writeFile(blockedDirectory, 'file blocks directory creation');
+    const store = createRetryMessageStore(blockedDirectory);
+    await store.load();
+    await store.save('first-id', { conversation: 'first' });
+    await fs.promises.rm(blockedDirectory, { force: true });
+    await store.save('second-id', { conversation: 'second' });
+    const reloaded = createRetryMessageStore(blockedDirectory);
+    await reloaded.load();
+    assert.equal((await reloaded.get('second-id'))?.conversation, 'second');
+  } finally {
+    await fs.promises.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Baileys retry callback retrieves account-local sent messages', async () => {
+  const mock = loadWhatsAppWithBaileysMock();
+  const authRoot = path.join(require('node:os').tmpdir(), 'nexabot-retry-store-test-' + process.pid);
+  try {
+    await mock.whatsapp.createWhatsAppClient({
+      authDir: authRoot,
+      clientId: 'retry-account'
+    });
+    const socket = mock.sockets[0];
+    assert.equal(typeof socket.options.getMessage, 'function');
+    await socket.sendMessage('233241234567@s.whatsapp.net', { text: 'hello' });
+    const recovered = await socket.options.getMessage({ id: 'sent-message' });
+    assert.deepEqual(recovered, { conversation: 'saved payload' });
+    assert.equal(await socket.options.getMessage({ id: 'unknown-message' }), undefined);
+  } finally {
+    mock.cleanup();
+    await require('node:fs').promises.rm(authRoot, { recursive: true, force: true });
+  }
+});
 
 test('startWhatsApp creates a Baileys socket and exposes pairing code requests', async () => {
   const mock = loadWhatsAppWithBaileysMock();
@@ -1297,14 +1386,19 @@ test('does not leave a reconnect socket running when shutdown occurs during auth
       lastDisconnect: { error: { output: { statusCode: 500 }, message: 'temporary failure' } }
     });
 
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    const reconnectDeadline = Date.now() + 5000;
+    while (authLoadCount < 2 && Date.now() < reconnectDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
     assert.equal(authLoadCount, 2);
     assert.equal(mock.sockets.length, 1);
 
     await client.destroy();
     finishReconnectAuth();
-    await new Promise(resolve => setImmediate(resolve));
-    await new Promise(resolve => setImmediate(resolve));
+    const socketDeadline = Date.now() + 5000;
+    while (mock.sockets.length < 2 && Date.now() < socketDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
 
     assert.equal(mock.sockets.length, 2);
     assert.equal(mock.sockets[1].ended, true);
