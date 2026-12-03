@@ -453,7 +453,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const ownerNumber = typeof commandEngine.ownerId === 'string'
       ? commandEngine.ownerId.replace(/[^0-9]/g, '')
       : '';
-    if (!/^[1-9]\\d{7,14}$/.test(ownerNumber) || typeof client.sendMessage !== 'function') return;
+    if (!/^[1-9]\d{7,14}$/.test(ownerNumber) || typeof client.sendMessage !== 'function') return;
 
     const original = cached.raw;
     const chatId = original.key.remoteJid;
@@ -468,7 +468,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       `Sender: +${String(senderId).split('@')[0].split(':')[0]}`,
       `Chat: ${groupName}`,
       `Deleted: ${new Date().toISOString()}`
-    ].join('\\n');
+    ].join('\n');
     const ownerJid = `${ownerNumber}@s.whatsapp.net`;
     const content = unwrapMessageContent(original.message);
     const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
@@ -490,7 +490,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
     }
     const body = extractMessageText(original) || '[Message content could not be recovered]';
-    await client.sendMessage(ownerJid, { text: `${header}\\n\\n${body}` });
+    await client.sendMessage(ownerJid, { text: `${header}\n\n${body}` });
   }
 
   async function handleStatusMessage(raw) {
