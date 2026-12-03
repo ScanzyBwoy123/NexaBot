@@ -140,6 +140,10 @@ async function buildAuthDirectoryManifest(rootDir) {
 
 function createRetryMessageStore(directory, options = {}) {
   const filePath = path.join(directory, 'retry-messages.json');
+  const onEvent = typeof options.onEvent === 'function' ? options.onEvent : () => {};
+  function emit(event, details = {}) {
+    try { onEvent({ event, ...details }); } catch {}
+  }
   const maxEntries = Number.isInteger(options.maxEntries) ? options.maxEntries : 500;
   const ttlMs = Number.isFinite(options.ttlMs) ? options.ttlMs : 7 * 24 * 60 * 60 * 1000;
   const entries = new Map();
@@ -157,6 +161,7 @@ function createRetryMessageStore(directory, options = {}) {
       }
     } catch (error) {
       if (error.code !== 'ENOENT') {
+        emit('load_failed');
         console.warn('[WhatsApp] Retry message cache could not be loaded:', error.message);
       }
     }
@@ -175,7 +180,10 @@ function createRetryMessageStore(directory, options = {}) {
   }
 
   async function save(id, message) {
-    if (typeof id !== 'string' || !id || !message) return;
+    if (typeof id !== 'string' || !id || !message) {
+      emit('save_skipped', { hasMessageId: Boolean(id), hasPayload: Boolean(message) });
+      return;
+    }
     let payload;
     try {
       if (proto?.Message?.encode) {
@@ -184,12 +192,17 @@ function createRetryMessageStore(directory, options = {}) {
         payload = Buffer.from(JSON.stringify(message)).toString('base64');
       }
     } catch (error) {
+      emit('serialize_failed');
       console.warn('[WhatsApp] Retry message could not be serialized:', error.message);
       return;
     }
     entries.set(id, { id, payload, savedAt: Date.now() });
     while (entries.size > maxEntries) entries.delete(entries.keys().next().value);
-    try { await persist(); } catch (error) {
+    try {
+      await persist();
+      emit('save_success', { entryCount: entries.size });
+    } catch (error) {
+      emit('save_failed', { entryCount: entries.size });
       console.warn('[WhatsApp] Retry message cache could not be saved:', error.message);
     }
   }
@@ -197,13 +210,21 @@ function createRetryMessageStore(directory, options = {}) {
   async function get(id) {
     const item = entries.get(id);
     if (!item || Date.now() - item.savedAt > ttlMs) {
-      if (item) entries.delete(id);
+      if (item) {
+        entries.delete(id);
+        emit('get_expired', { entryCount: entries.size });
+      } else {
+        emit('get_miss', { hasMessageId: Boolean(id), entryCount: entries.size });
+      }
       return undefined;
     }
     try {
       const bytes = Buffer.from(item.payload, 'base64');
-      return proto?.Message?.decode ? proto.Message.decode(bytes) : JSON.parse(bytes.toString('utf8'));
+      const message = proto?.Message?.decode ? proto.Message.decode(bytes) : JSON.parse(bytes.toString('utf8'));
+      emit('get_hit', { entryCount: entries.size });
+      return message;
     } catch (error) {
+      emit('get_decode_failed', { entryCount: entries.size });
       console.warn('[WhatsApp] Retry message cache entry could not be decoded:', error.message);
       return undefined;
     }
@@ -264,14 +285,27 @@ async function createWhatsAppClient(options = {}) {
 
   await fs.promises.mkdir(baileysAuthDir, { recursive: true });
   const auth = await useMultiFileAuthState(baileysAuthDir);
-  const retryStore = createRetryMessageStore(path.join(authDir, 'retry-message-store'));
+  const retryStore = createRetryMessageStore(path.join(authDir, 'retry-message-store'), {
+    onEvent: event => console.info('[WhatsApp] Retry message cache:', {
+      clientId,
+      ...event
+    })
+  });
   await retryStore.load();
   const version = await resolveBaileysVersion(options);
   const socket = makeWASocket({
     ...(version ? { version } : {}),
     auth: auth.state,
-    getMessage: async key => retryStore.get(key?.id),
-    logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'debug' }),
+    getMessage: async key => {
+      const message = await retryStore.get(key?.id);
+      console.info('[WhatsApp] Baileys retry lookup completed:', {
+        clientId,
+        hasMessageId: Boolean(key?.id),
+        found: Boolean(message)
+      });
+      return message;
+    },
+    logger: pino({ level: process.env.NEXABOT_BAILEYS_LOG_LEVEL || 'warn' }),
     // Use a Linux Chrome identity for the headless Northflank container.
     // WhatsApp has rejected the macOS/Desktop identity during companion pairing.
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
@@ -287,7 +321,15 @@ async function createWhatsAppClient(options = {}) {
     const originalSendMessage = socket.sendMessage.bind(socket);
     socket.sendMessage = async (...args) => {
       const sent = await originalSendMessage(...args);
-      if (sent?.key?.id && sent.message) await retryStore.save(sent.key.id, sent.message);
+      if (sent?.key?.id && sent.message) {
+        await retryStore.save(sent.key.id, sent.message);
+      } else {
+        console.warn('[WhatsApp] Outgoing message was not eligible for retry caching:', {
+          clientId,
+          hasMessageId: Boolean(sent?.key?.id),
+          hasMessagePayload: Boolean(sent?.message)
+        });
+      }
       return sent;
     };
   }
