@@ -41,6 +41,7 @@ function createNexaBot(options = {}) {
     developerIds,
     deployerId,
     logger: options.logger,
+    settingsFile: options.settingsFile,
     commands
   });
 
