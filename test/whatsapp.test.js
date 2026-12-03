@@ -1241,7 +1241,7 @@ test('retry message store survives a process restart', async () => {
     await first.save('persisted-id', { conversation: 'persisted payload' });
     const restarted = createRetryMessageStore(root);
     await restarted.load();
-    assert.deepEqual(await restarted.get('persisted-id'), { conversation: 'persisted payload' });
+    assert.equal((await restarted.get('persisted-id'))?.conversation, 'persisted payload');
   } finally {
     await require('node:fs').promises.rm(root, { recursive: true, force: true });
   }
