@@ -222,10 +222,6 @@ function createRequestHandler(options = {}) {
   }
 
   const body = await readJsonBody(req);
-  if (typeof body.accountId !== 'string' || !body.accountId.trim()) {
-    sendJson(400, { success: false, error: 'A NexaBot account ID is required.' });
-    return;
-  }
   const accountService = createAccountService(options.supabase);
   const account = await accountService.getAccountForUser(user.id, body.accountId);
 
@@ -302,15 +298,11 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        if (typeof accountIdFromQuery !== 'string' || !accountIdFromQuery.trim()) {
-          sendJson(400, { success: false, error: 'A NexaBot account ID is required.' });
-          return;
-        }
         const accountService = options.supabase
           ? createAccountService(options.supabase)
           : null;
         const account = accountService
-          ? await accountService.getAccountForUser(user.id, accountIdFromQuery)
+          ? await accountService.getAccountForUser(user.id, accountIdFromQuery || undefined)
           : null;
 
         if (!account) {
@@ -371,10 +363,6 @@ function createRequestHandler(options = {}) {
           return;
         }
 
-        if (typeof body.accountId !== 'string' || !body.accountId.trim()) {
-          sendJson(400, { success: false, error: 'A NexaBot account ID is required.' });
-          return;
-        }
         const accountService = createAccountService(options.supabase);
         const account = await accountService.getAccountForUser(user.id, body.accountId);
         if (!account) {
@@ -516,11 +504,6 @@ function createRequestHandler(options = {}) {
         }
 
                 const body = await readJsonBody(req);
-        if (typeof body.accountId !== 'string' || !body.accountId.trim()) {
-          res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({ success: false, error: 'A NexaBot account ID is required.' }));
-          return;
-        }
         const accountService = options.supabase
           ? createAccountService(options.supabase)
           : null;
