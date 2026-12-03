@@ -344,6 +344,35 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           }
           return client.updateBlockStatus(jid, 'unblock');
         },
+        clearCooldownsFor: id => {
+          if (typeof commandEngine.clearCooldownsFor !== 'function') {
+            throw new Error('Temporary cooldown clearing is unavailable.');
+          }
+          return commandEngine.clearCooldownsFor(id);
+        },
+        sendOwnerReport: async report => {
+          const ownerId = commandEngine.ownerId;
+          const ownerNumber = typeof ownerId === 'string'
+            ? ownerId.replace(/@(?:c\.us|s\.whatsapp\.net)$/i, '').replace(/[^0-9]/g, '')
+            : '';
+          if (!/^[1-9]\\d{7,14}$/.test(ownerNumber)) {
+            throw new Error('The NexaBot owner WhatsApp number is not configured.');
+          }
+          if (typeof client.sendMessage !== 'function') {
+            throw new Error('WhatsApp report delivery is unavailable.');
+          }
+          const ownerJid = `${ownerNumber}@s.whatsapp.net`;
+          const messageText = [
+            '📩 *NexaBot Report*',
+            `From: +${String(report.senderId || '').replace(/[^0-9]/g, '') || 'Unavailable'}`,
+            `Chat: ${report.isGroup ? 'Group' : 'Private'}`,
+            `Chat ID: ${report.chatId || 'Unavailable'}`,
+            `Submitted: ${report.submittedAt}`,
+            '',
+            report.report
+          ].join('\\n');
+          await client.sendMessage(ownerJid, { text: messageText });
+        },
         reply: async response => {
           pendingReplyCount++;
           try {
