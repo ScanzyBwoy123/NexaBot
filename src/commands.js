@@ -236,7 +236,7 @@ function createCommands(options = {}) {
         execute = async () => ({ message: [
           '🔒 *NexaBot Privacy Guidance*',
           'NexaBot processes messages and account information needed to execute commands and operate connected WhatsApp sessions. Some features may temporarily process message or group details.',
-          'Data storage and retention depend on the deployed service configuration and enabled features. Do not send passwords, payment details, verification codes or other sensitive information.',
+          'Data storage and retention depend on the deployed service configuration and enabled features. A submitted .report is forwarded privately to the owner with your WhatsApp sender ID, chat identifier, report text and submission time. Do not send passwords, payment details, verification codes or other sensitive information.',
           'For privacy questions or data-handling requests, contact herokujunior1@gmail.com.'
         ].join('\n') });
         break;
