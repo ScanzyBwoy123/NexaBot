@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const makeWASocket = require('@whiskeysockets/baileys').default;
+const { downloadMediaMessage } = require('@whiskeysockets/baileys');
 const {
   useMultiFileAuthState,
   fetchLatestBaileysVersion,
@@ -351,6 +352,90 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             throw new Error('Temporary cooldown clearing is unavailable.');
           }
           return commandEngine.clearCooldownsFor(id);
+        },
+        downloadQuotedMedia: async sourceMessage => {
+          const commandContent = unwrapMessageContent(sourceMessage?.message);
+          const contextInfo =
+            commandContent.extendedTextMessage?.contextInfo ||
+            commandContent.imageMessage?.contextInfo ||
+            commandContent.videoMessage?.contextInfo;
+          const quotedMessage = contextInfo?.quotedMessage;
+          if (!quotedMessage || !contextInfo?.stanzaId) {
+            return { unsupported: true };
+          }
+
+          function containsViewOnce(content, depth = 0) {
+            if (!content || typeof content !== 'object' || depth > 6) return false;
+            if (
+              content.viewOnceMessage ||
+              content.viewOnceMessageV2 ||
+              content.viewOnceMessageV2Extension
+            ) return true;
+            return containsViewOnce(
+              content.ephemeralMessage?.message ||
+              content.documentWithCaptionMessage?.message,
+              depth + 1
+            );
+          }
+
+          if (containsViewOnce(quotedMessage)) {
+            return { protected: true };
+          }
+
+          const mediaContent = unwrapMessageContent(quotedMessage);
+          const image = mediaContent.imageMessage;
+          const video = mediaContent.videoMessage;
+          if (!image && !video) return { unsupported: true };
+          if (typeof downloadMediaMessage !== 'function') {
+            return { message: 'Baileys media download support is unavailable in this build.' };
+          }
+
+          const quotedRaw = {
+            key: {
+              remoteJid: chatId,
+              id: contextInfo.stanzaId,
+              participant: contextInfo.participant || undefined,
+              fromMe: false
+            },
+            message: quotedMessage
+          };
+
+          let media;
+          try {
+            media = await downloadMediaMessage(
+              quotedRaw,
+              'buffer',
+              {},
+              {
+                logger: pino({ level: 'silent' }),
+                reuploadRequest: typeof client.updateMediaMessage === 'function'
+                  ? client.updateMediaMessage.bind(client)
+                  : undefined
+              }
+            );
+          } catch (error) {
+            handlers.onMediaDownloadError?.(error, quotedRaw);
+            return { message: 'NexaBot could not download this media. It may have expired or become unavailable; ask the sender to resend it.' };
+          }
+
+          if (!Buffer.isBuffer(media) || media.length === 0) {
+            return { message: 'WhatsApp returned an empty media file. Ask the sender to resend it.' };
+          }
+          const maxBytes = 32 * 1024 * 1024;
+          if (media.length > maxBytes) return { tooLarge: true };
+
+          const caption = image?.caption || video?.caption || '';
+          const payload = image
+            ? { image: media, mimetype: image.mimetype || 'image/jpeg', ...(caption ? { caption } : {}) }
+            : { video: media, mimetype: video.mimetype || 'video/mp4', ...(caption ? { caption } : {}) };
+
+          try {
+            await client.sendMessage(chatId, payload, { quoted: sourceMessage });
+            return { sent: true };
+          } catch (error) {
+            handlers.onMediaDownloadError?.(error, quotedRaw);
+            return { message: 'The media was retrieved but WhatsApp could not send it back. Please try again.' };
+          }
         },
         sendOwnerReport: async report => {
           const ownerId = commandEngine.ownerId;

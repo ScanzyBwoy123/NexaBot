@@ -36,7 +36,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'vv'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -124,6 +124,32 @@ function createCommands(options = {}) {
           } catch (error) {
             return { message: error.message || 'Could not save automation settings.' };
           }
+        };
+        break;
+      case 'vv':
+        execute = async ({ message, chatId, downloadQuotedMedia }) => {
+          if (typeof downloadQuotedMedia !== 'function') {
+            return { message: 'The media recovery service is unavailable right now.' };
+          }
+          if (!message?.raw) {
+            return { message: 'Reply directly to an image or video, then send .vv.' };
+          }
+          const result = await downloadQuotedMedia(message.raw);
+          if (result?.protected) {
+            return {
+              message: '🔒 This is WhatsApp View Once media. NexaBot will not bypass the sender\'s View Once privacy setting. Ask the sender to resend it as a normal photo or video, then reply .vv.'
+            };
+          }
+          if (result?.unsupported) {
+            return { message: 'Reply to a normal photo or video, then send .vv. Other media types are not supported yet.' };
+          }
+          if (result?.tooLarge) {
+            return { message: 'This media is too large for safe re-sharing. Ask the sender to send a smaller file.' };
+          }
+          if (!result?.sent) {
+            return { message: result?.message || 'NexaBot could not retrieve that media. Make sure it is still available and try again.' };
+          }
+          return { message: '✅ Media re-shared successfully.' };
         };
         break;
       case 'menu':
