@@ -142,7 +142,7 @@ test('enabled abuse moderation warns, reports, and removes repeat group offender
       /NexaBot Abuse Alert/.test(item.payload.text)
     );
     assert.ok(ownerAlert, 'Owner should receive an abuse alert');
-    assert.match(ownerAlert.payload.text, /\\n/);
+    assert.match(ownerAlert.payload.text, /\n/);
     assert.doesNotMatch(ownerAlert.payload.text, /\\\\n/);
     assert.ok(sent.some(item => item.jid === '120363000000000000@g.us' && /moderation warning/.test(item.payload.text)));
   } finally {
