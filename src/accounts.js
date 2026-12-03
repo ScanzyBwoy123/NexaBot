@@ -6,11 +6,11 @@ function normalizePhoneNumber(value) {
   }
 
   const input = value.trim();
-  if (!/^\\+?[0-9\\s().-]+$/.test(input)) {
+  if (!/^\+?[0-9\s().-]+$/.test(input)) {
     throw new Error('Invalid international phone number.');
   }
 
-  const phoneNumber = input.replace(/\\D/g, '');
+  const phoneNumber = input.replace(/\D/g, '');
   if (phoneNumber.length < 8 || phoneNumber.length > 15 || phoneNumber.startsWith('0')) {
     throw new Error('Invalid international phone number.');
   }
@@ -49,18 +49,21 @@ function createAccountService(supabase) {
 
   async function getAccountForUser(authUserId, accountId) {
     validateAuthUserId(authUserId);
-    if (typeof accountId !== 'string' || accountId.trim() === '') {
-      throw new Error('A NexaBot account ID is required.');
-    }
-
-    const { data, error } = await supabase
+    let query = supabase
       .schema('nexabot')
       .from('accounts')
       .select('id, phone_e164, account_status, created_at')
-      .eq('auth_user_id', authUserId)
-      .eq('id', accountId)
-      .maybeSingle();
+      .eq('auth_user_id', authUserId);
 
+    if (typeof accountId === 'string' && accountId.trim()) {
+      query = query.eq('id', accountId);
+    }
+
+    const { data, error } = await query.maybeSingle();
+    // Older dashboard clients do not send accountId. Keep them working only
+    // when the user owns exactly one account; PostgREST returns PGRST116 when
+    // multiple rows match, in which case selection is required.
+    if (error?.code === 'PGRST116' && !accountId) return null;
     if (error) throw new Error('Account lookup failed.');
     if (!data) return null;
 
