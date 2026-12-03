@@ -2066,12 +2066,13 @@ test('registration safely resumes an existing account owned by the authenticated
           error: { code: '23505', message: 'Duplicate key' }
         }),
         eq(column, value) {
-          assert.equal(column, 'auth_user_id');
-          lookupUserId = value;
+          assert.equal(column, 'phone_e164');
+          assert.equal(value, existingAccount.phoneNumber);
           return {
             maybeSingle: async () => ({
               data: {
                 id: existingAccount.id,
+                auth_user_id: 'test-user-123',
                 phone_e164: existingAccount.phoneNumber,
                 account_status: existingAccount.status
               },
@@ -2117,7 +2118,6 @@ test('registration safely resumes an existing account owned by the authenticated
     assert.equal(data.success, true);
     assert.equal(data.existing, true);
     assert.deepEqual(data.account, existingAccount);
-    assert.equal(lookupUserId, 'test-user-123');
     assert.equal(insertCount, 1);
     assert.equal(res.headers['Cache-Control'], 'no-store');
   } finally {
