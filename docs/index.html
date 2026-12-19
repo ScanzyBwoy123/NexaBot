@@ -1,262 +1,175 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080d19">
-  <title>NexaBot | WhatsApp Accounts</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#071b17">
+  <title>NexaBot · Pair WhatsApp</title>
   <style>
-    * { box-sizing: border-box; }
-    body { margin:0; min-height:100vh; padding:24px; display:grid; place-items:center; color:#f4f7ff; font-family:Arial,sans-serif; background:radial-gradient(circle at top,#17294a,#080d19 65%); }
-    main { width:100%; max-width:480px; }
-    header { text-align:center; margin-bottom:24px; }
-    .logo { width:62px;height:62px;margin:0 auto 12px;display:grid;place-items:center;border:1px solid #25d6a0;border-radius:18px;background:#163d35;font-size:28px; }
-    h1 { margin:0;font-size:30px; } .subtitle { color:#9eacc4;margin-top:8px; }
-    section { padding:24px;border:1px solid #293b58;border-radius:20px;background:rgba(18,29,49,.97);box-shadow:0 20px 60px #0006; }
-    h2 { margin:0 0 8px;font-size:21px; } p { color:#aab7cc;line-height:1.55;font-size:14px; }
-    label { display:block;margin:18px 0 8px;font-size:14px; }
-    input,select { width:100%;padding:14px;border:1px solid #405474;border-radius:11px;background:#0b1425;color:#fff;font-size:16px; }
-    input:focus,select:focus { outline:2px solid #25d6a0;outline-offset:1px; }
-    button { width:100%;margin-top:14px;padding:14px;border:0;border-radius:11px;background:#20c997;color:#061b16;font-size:15px;font-weight:bold;cursor:pointer; }
-    button.secondary { background:#263b58;color:#eaf1ff;border:1px solid #405474; }
-    button.warning { background:#f0b44d;color:#241704; }
-    button:disabled { opacity:.55;cursor:not-allowed; }
-    .notice { display:none;margin-top:15px;padding:13px;border-radius:10px;background:#102b27;color:#8ff0ce;font-size:14px;line-height:1.5;overflow-wrap:anywhere; }
-    .code { text-align:center;font-size:26px;font-weight:bold;letter-spacing:3px; }
-    .divider { height:1px;background:#293b58;margin:22px 0; }
-    .hint { color:#8292ad;font-size:12px;line-height:1.5;margin-top:10px; }
-    footer { text-align:center;color:#71819c;font-size:12px;margin-top:20px; }
+    :root{color-scheme:dark;--bg:#071b17;--panel:#102a24;--line:#245044;--green:#20d6a0;--muted:#a2b9b0}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#17483a 0%,var(--bg) 62%);font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#f5fff9}
+    main{width:100%;max-width:430px}
+    header{text-align:center;margin:0 0 26px}
+    .mark{width:58px;height:58px;margin:0 auto 13px;border-radius:19px;display:grid;place-items:center;background:#123e31;border:1px solid #28765b;color:var(--green);font-size:28px;font-weight:800}
+    h1{font-size:29px;letter-spacing:-.7px;margin:0}
+    .tagline{color:var(--muted);font-size:14px;margin-top:7px}
+    .panel{background:rgba(16,42,36,.96);border:1px solid var(--line);border-radius:23px;padding:25px;box-shadow:0 24px 70px #0007}
+    h2{font-size:19px;margin:0 0 8px}
+    .intro{font-size:14px;line-height:1.55;color:var(--muted);margin:0 0 23px}
+    label{display:block;font-size:13px;font-weight:650;margin:0 0 9px}
+    input{width:100%;height:54px;border:1px solid #376555;border-radius:13px;background:#081e18;color:white;padding:0 15px;font-size:17px;outline:none}
+    input:focus{border-color:var(--green);box-shadow:0 0 0 3px #20d6a022}
+    button{width:100%;min-height:52px;border:0;border-radius:13px;margin-top:14px;background:var(--green);color:#04251a;font-size:15px;font-weight:800;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}
+    .code-wrap{display:none;margin-top:20px;padding:18px 14px;border:1px dashed #3d8c70;border-radius:15px;background:#09241c;text-align:center}
+    .code{font-size:29px;font-weight:850;letter-spacing:5px;overflow-wrap:anywhere}
+    .copy{background:#20483b;color:#effff7;border:1px solid #39745e;margin-top:13px}
+    .status{display:none;margin-top:15px;padding:12px 13px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+    .steps{margin:22px 0 0;padding:17px 0 0;border-top:1px solid #24473c;color:var(--muted);font-size:13px;line-height:1.8}
+    .steps strong{color:#e9fff4}
+    footer{text-align:center;color:#77958a;font-size:12px;margin-top:19px}
+    @media(max-width:420px){body{padding:18px}.panel{padding:21px}}
   </style>
 </head>
 <body>
 <main>
   <header>
-    <div class="logo">⚡</div>
+    <div class="mark">N</div>
     <h1>NexaBot</h1>
-    <div class="subtitle">Manage multiple WhatsApp connections</div>
+    <div class="tagline">Connect your WhatsApp in seconds</div>
   </header>
-  <section>
-    <h2>Your WhatsApp accounts</h2>
-    <p>One dashboard can manage multiple numbers. Each number receives its own isolated NexaBot session.</p>
-    <label for="accountSelect">Select an account</label>
-    <select id="accountSelect" disabled>
-      <option value="">Loading your accounts…</option>
-    </select>
-    <div class="hint" id="accountHint">Your existing registered number will appear here.</div>
-
-    <div class="divider"></div>
-    <h2>Add another number</h2>
-    <label for="phoneNumber">WhatsApp number with country code</label>
-    <input id="phoneNumber" type="tel" placeholder="+233 24 123 4567" autocomplete="tel" inputmode="tel">
-    <button id="addAccountButton" class="secondary" type="button">Add WhatsApp number</button>
-
-    <div class="divider"></div>
-    <button id="pairingButton" type="button" disabled>Prepare pairing code</button>
-    <button id="recoveryButton" class="warning" type="button" style="display:none">Back up and reset selected session</button>
-    <div class="notice" id="notice" role="status" aria-live="polite"></div>
-    <div class="notice code" id="pairingCode" role="status" aria-live="polite"></div>
-    <p class="hint">On the selected phone: WhatsApp → Linked devices → Link a device → Link with phone number instead.</p>
+  <section class="panel">
+    <h2>Pair your WhatsApp</h2>
+    <p class="intro">Enter your WhatsApp number with its country code. Generate a secure pairing code, copy it, and link your device.</p>
+    <label for="phone">WhatsApp number</label>
+    <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+233 24 123 4567">
+    <button id="generate" type="button">Generate pairing code</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="code-wrap" id="codeWrap">
+      <div class="code" id="code"></div>
+      <button class="copy" id="copy" type="button">Copy pairing code</button>
+    </div>
+    <div class="steps">
+      <strong>On your phone:</strong><br>
+      WhatsApp → Linked devices → Link a device → Link with phone number instead → Enter the code.
+    </div>
   </section>
-  <footer>NexaBot · Secure multi-account WhatsApp connection</footer>
+  <footer>One simple pairing page · NexaBot</footer>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
   const SUPABASE_URL = 'https://dchmgbhywyvprnhcjuma.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_Z7IAXc3Mcot4omAC6Al5EQ_7FR2vk99';
-  const NEXABOT_API = 'https://p01--nexabot--6tbybh762pv4.code.run';
-  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const accountSelect = document.getElementById('accountSelect');
-  const phoneInput = document.getElementById('phoneNumber');
-  const addButton = document.getElementById('addAccountButton');
-  const pairingButton = document.getElementById('pairingButton');
-  const recoveryButton = document.getElementById('recoveryButton');
-  const notice = document.getElementById('notice');
-  const pairingCode = document.getElementById('pairingCode');
-  let accessToken = null;
-  let accounts = [];
+  const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
+  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const phoneInput = document.getElementById('phone');
+  const generateButton = document.getElementById('generate');
+  const statusBox = document.getElementById('status');
+  const codeWrap = document.getElementById('codeWrap');
+  const codeBox = document.getElementById('code');
+  const copyButton = document.getElementById('copy');
+  let token = '';
 
-  function showNotice(message) {
-    notice.textContent = message;
-    notice.style.display = 'block';
+  function status(message) {
+    statusBox.textContent = message;
+    statusBox.style.display = 'block';
   }
 
-  function selectedAccountId() {
-    return accountSelect.value;
-  }
-
-  async function apiRequest(path, method = 'POST', body = {}) {
-    const response = await fetch(NEXABOT_API + path, {
-      method,
-      headers: {
-        'Authorization': 'Bearer ' + accessToken,
-        'Content-Type': 'application/json'
-      },
-      ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
-      cache: 'no-store'
-    });
-    const result = await response.json();
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || 'The request could not be completed.');
-    }
-    return result;
-  }
-
-  function renderAccounts(preferredId) {
-    accountSelect.innerHTML = '';
-    if (!accounts.length) {
-      const option = document.createElement('option');
-      option.value = '';
-      option.textContent = 'No WhatsApp numbers added yet';
-      accountSelect.appendChild(option);
-      accountSelect.disabled = true;
-      pairingButton.disabled = true;
-      document.getElementById('accountHint').textContent = 'Add your first number above to begin.';
-      return;
-    }
-    for (const account of accounts) {
-      const option = document.createElement('option');
-      option.value = account.id;
-      option.textContent = '+' + account.phoneNumber + ' · ' + account.status.replaceAll('_', ' ');
-      accountSelect.appendChild(option);
-    }
-    const savedId = preferredId || localStorage.getItem('nexabot-selected-account');
-    const selected = accounts.find(account => account.id === savedId) || accounts[0];
-    accountSelect.value = selected.id;
-    localStorage.setItem('nexabot-selected-account', selected.id);
-    accountSelect.disabled = false;
-    pairingButton.disabled = false;
-    document.getElementById('accountHint').textContent = accounts.length + ' account(s) registered to this dashboard.';
-  }
-
-  async function loadAccounts(preferredId) {
-    const result = await apiRequest('/accounts', 'GET');
-    accounts = result.accounts || [];
-    renderAccounts(preferredId);
-  }
-
-  async function ensureAuth() {
-    const current = await supabaseClient.auth.getSession();
+  async function authenticate() {
+    const current = await supabase.auth.getSession();
     if (current.error) throw current.error;
     let session = current.data.session;
     if (!session) {
-      const created = await supabaseClient.auth.signInAnonymously();
-      if (created.error) throw new Error('Public pairing is not enabled. Contact the NexaBot administrator.');
-      session = created.data.session;
+      const result = await supabase.auth.signInAnonymously();
+      if (result.error) throw new Error('Pairing is temporarily unavailable. Please try again later.');
+      session = result.data.session;
     }
-    accessToken = session && session.access_token;
-    if (!accessToken) throw new Error('Could not create a secure dashboard session.');
+    token = session?.access_token || '';
+    if (!token) throw new Error('Could not start a secure pairing session.');
   }
 
-  addButton.addEventListener('click', async () => {
-    const phoneNumber = phoneInput.value.trim();
-    if (!phoneNumber) {
-      showNotice('Enter the new WhatsApp number with its country code.');
-      return;
-    }
-    addButton.disabled = true;
-    addButton.textContent = 'Adding number…';
-    try {
-      const result = await apiRequest('/accounts/register', 'POST', { phoneNumber });
-      phoneInput.value = '';
-      await loadAccounts(result.account.id);
-      pairingCode.style.display = 'none';
-      showNotice(result.existing ? 'This number is already in your account list.' : 'WhatsApp number added. Select it and prepare its pairing code.');
-    } catch (error) {
-      showNotice(error.message || 'Could not add this WhatsApp number.');
-    } finally {
-      addButton.disabled = false;
-      addButton.textContent = 'Add WhatsApp number';
-    }
-  });
+  async function request(path, method = 'POST', body = {}) {
+    const response = await fetch(API + path, {
+      method,
+      headers: {'Authorization':'Bearer ' + token,'Content-Type':'application/json'},
+      ...(method === 'GET' ? {} : {body:JSON.stringify(body)}),
+      cache:'no-store'
+    });
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error(data.error || 'Request failed. Please try again.');
+    return data;
+  }
 
-  accountSelect.addEventListener('change', () => {
-    localStorage.setItem('nexabot-selected-account', selectedAccountId());
-    pairingCode.style.display = 'none';
-    recoveryButton.style.display = 'none';
-    showNotice('Selected account: +' + (accounts.find(a => a.id === selectedAccountId())?.phoneNumber || ''));
-  });
-
-  pairingButton.addEventListener('click', async () => {
-    const accountId = selectedAccountId();
-    if (!accountId) {
-      showNotice('Add or select a WhatsApp number first.');
-      return;
+  function normalizePhone(value) {
+    const digits = value.replace(/\D/g,'');
+    if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) {
+      throw new Error('Enter a valid number with its international country code, for example +233241234567.');
     }
-    pairingButton.disabled = true;
-    pairingButton.textContent = 'Preparing secure session…';
-    pairingCode.style.display = 'none';
-    recoveryButton.style.display = 'none';
+    return digits;
+  }
+
+  generateButton.addEventListener('click', async () => {
+    codeWrap.style.display = 'none';
+    generateButton.disabled = true;
+    generateButton.textContent = 'Generating code…';
     try {
-      await apiRequest('/session/start', 'POST', { accountId });
+      const phoneNumber = normalizePhone(phoneInput.value.trim());
+      status('Preparing your secure connection…');
+      await authenticate();
+      const registration = await request('/accounts/register','POST',{phoneNumber});
+      const accountId = registration.account.id;
+      await request('/session/start','POST',{accountId});
       const deadline = Date.now() + 120000;
-      let pairingReady = false;
-      let alreadyConnected = false;
+      let ready = false;
       while (Date.now() < deadline) {
-        const result = await apiRequest('/session/status?accountId=' + encodeURIComponent(accountId), 'GET');
+        const result = await request('/session/status?accountId=' + encodeURIComponent(accountId),'GET');
         const session = result.session || {};
         if (session.status === 'connected') {
-          alreadyConnected = true;
-          break;
+          status('This WhatsApp number is already connected to NexaBot.');
+          generateButton.textContent = 'Generate pairing code';
+          return;
         }
         if (session.pairingReady && session.status === 'waiting_for_pairing') {
-          pairingReady = true;
+          ready = true;
           break;
         }
-        if (['auth_failed', 'disconnected'].includes(session.status)) {
-          throw new Error('WhatsApp could not initialize. Check the NexaBot service logs before resetting.');
+        if (['auth_failed','disconnected'].includes(session.status)) {
+          throw new Error('This number’s previous WhatsApp session is logged out. A session reset with credential backup is required before a new code can be generated.');
         }
-        showNotice('Starting the selected WhatsApp session. Keep this page open…');
-        await new Promise(resolve => setTimeout(resolve, 2000));
+        status('Connecting to WhatsApp securely. Keep this page open…');
+        await new Promise(resolve => setTimeout(resolve,2000));
       }
-      if (alreadyConnected) {
-        showNotice('WhatsApp is already connected for the selected number. No new pairing code is required.');
-        pairingButton.textContent = 'Connected';
-        return;
-      }
-      if (!pairingReady) throw new Error('WhatsApp is taking longer than expected to initialize. Check the service logs before retrying.');
-      const result = await apiRequest('/pairing/request', 'POST', { accountId });
-      pairingCode.textContent = result.code;
-      pairingCode.style.display = 'block';
-      showNotice('Pairing code generated for the selected number.');
-      pairingButton.textContent = 'Generate another code';
+      if (!ready) throw new Error('WhatsApp is taking longer than expected. Please try again shortly.');
+      const result = await request('/pairing/request','POST',{accountId});
+      codeBox.textContent = result.code;
+      codeWrap.style.display = 'block';
+      status('Your pairing code is ready. Copy it and enter it in WhatsApp Linked Devices.');
+      generateButton.textContent = 'Generate pairing code again';
     } catch (error) {
-      showNotice(error.message || 'Could not prepare this WhatsApp account.');
-      if (/initialize|logged out|auth/i.test(error.message || '')) recoveryButton.style.display = 'block';
-      pairingButton.textContent = 'Try pairing again';
+      const message = error.message || 'Could not generate a pairing code.';
+      status(message === 'ACCOUNT_ALREADY_EXISTS' ? 'This number is already registered to another NexaBot user.' : message);
+      generateButton.textContent = 'Try again';
     } finally {
-      pairingButton.disabled = false;
+      generateButton.disabled = false;
     }
   });
 
-  recoveryButton.addEventListener('click', async () => {
-    const accountId = selectedAccountId();
-    if (!accountId) return;
-    if (!window.confirm('Back up this account’s existing WhatsApp credentials and reset only this selected session? Other account sessions will not be changed.')) return;
-    recoveryButton.disabled = true;
-    pairingButton.disabled = true;
+  copyButton.addEventListener('click', async () => {
+    const value = codeBox.textContent;
     try {
-      await apiRequest('/pairing/reset', 'POST', { accountId, confirmReset: true });
-      showNotice('Selected account credentials were backed up and its pairing session was reset. Preparing a new code…');
-      pairingButton.disabled = false;
-      pairingButton.click();
-    } catch (error) {
-      showNotice(error.message || 'Could not reset the selected session.');
-    } finally {
-      recoveryButton.disabled = false;
-      pairingButton.disabled = false;
+      await navigator.clipboard.writeText(value);
+      copyButton.textContent = 'Copied!';
+    } catch {
+      const selection = document.createRange();
+      selection.selectNodeContents(codeBox);
+      const range = window.getSelection();
+      range.removeAllRanges();
+      range.addRange(selection);
+      status('Select and copy the code above.');
     }
+    setTimeout(() => { copyButton.textContent = 'Copy pairing code'; },1800);
   });
-
-  (async () => {
-    try {
-      showNotice('Opening your secure NexaBot dashboard…');
-      await ensureAuth();
-      await loadAccounts();
-      showNotice(accounts.length ? 'Select a number, or add another WhatsApp number.' : 'Add your first WhatsApp number to get started.');
-    } catch (error) {
-      showNotice(error.message || 'Could not initialize the NexaBot dashboard.');
-    }
-  })();
 </script>
 </body>
 </html>
