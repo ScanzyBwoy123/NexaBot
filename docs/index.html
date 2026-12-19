@@ -62,7 +62,22 @@
   const SUPABASE_URL = 'https://dchmgbhywyvprnhcjuma.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_Z7IAXc3Mcot4omAC6Al5EQ_7FR2vk99';
   const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
-  const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  let supabaseClient = null;
+
+  async function getSupabaseClient() {
+    if (window.supabase?.createClient) {
+      return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    }
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/@supabase/supabase-js@2';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('The secure sign-in library could not load. Check your internet connection or try again.'));
+      document.head.appendChild(script);
+    });
+    if (!window.supabase?.createClient) throw new Error('Secure sign-in could not start. Please refresh and try again.');
+    return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  });
   const phoneInput = document.getElementById('phone');
   const generateButton = document.getElementById('generate');
   const statusBox = document.getElementById('status');
@@ -77,11 +92,12 @@
   }
 
   async function authenticate() {
-    const current = await supabase.auth.getSession();
+    if (!supabaseClient) supabaseClient = await getSupabaseClient();
+    const current = await supabaseClient.auth.getSession();
     if (current.error) throw current.error;
     let session = current.data.session;
     if (!session) {
-      const result = await supabase.auth.signInAnonymously();
+      const result = await supabaseClient.auth.signInAnonymously();
       if (result.error) throw new Error('Pairing is temporarily unavailable. Please try again later.');
       session = result.data.session;
     }
