@@ -77,7 +77,7 @@
     });
     if (!window.supabase?.createClient) throw new Error('Secure sign-in could not start. Please refresh and try again.');
     return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  });
+  }
   const phoneInput = document.getElementById('phone');
   const generateButton = document.getElementById('generate');
   const statusBox = document.getElementById('status');
