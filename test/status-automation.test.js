@@ -8,7 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createNexaBot } = require('../src');
 const { registerMessageHandler } = require('../src/whatsapp');
-const { readStatusAutomationSettings } = require('../src/status-automation');
+const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS, chooseAutoLikeEmoji } = require('../src/status-automation');
 
 function temporarySettingsFile() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-status-'));
@@ -24,13 +24,13 @@ async function runCommand(engine, text, senderId = '233240000888') {
   return response;
 }
 
-test('status automation defaults are disabled and keep separate emoji defaults', () => {
+test('status automation defaults start automatically and keep separate emoji defaults', () => {
   const settings = readStatusAutomationSettings(null);
   assert.deepEqual(settings, {
-    autoView: false,
-    autoLike: false,
+    autoView: true,
+    autoLike: true,
     autoLikeEmoji: '❤️',
-    autoReact: false,
+    autoReact: true,
     autoReactEmoji: '🔥'
   });
 });
@@ -67,7 +67,7 @@ test('status automation commands persist independent toggles and emoji values', 
   }
 });
 
-test('status automations read statuses and send only the priority like reaction', async () => {
+test('status automations privately process statuses and send one dynamic like reaction', async () => {
   const temp = temporarySettingsFile();
   const event = new EventEmitter();
   const read = [];
@@ -105,12 +105,12 @@ test('status automations read statuses and send only the priority like reaction'
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
 
-    assert.equal(read.length, 1);
-    assert.deepEqual(read[0], status.key);
+    assert.equal(read.length, 0, 'private auto-view must not send a read receipt');
     assert.equal(sent.length, 1);
+    assert.ok(AUTO_LIKE_EMOJIS.includes(sent[0][1].react.text));
     assert.equal(sent[0][0], 'status@broadcast');
     assert.deepEqual(sent[0][1], {
-      react: { text: '❤️', key: status.key }
+      react: { text: sent[0][1].react.text, key: status.key }
     });
     assert.deepEqual(sent[0][2], {
       statusJidList: [
@@ -192,7 +192,7 @@ test('status automation ignores own statuses and history sync events', async () 
 });
 
 
-test('failed status actions remain retryable without repeating successful actions', async () => {
+test('private auto-view does not send read receipts and reaction failures remain retryable', async () => {
   const temp = temporarySettingsFile();
   const event = new EventEmitter();
   let readAttempts = 0;
@@ -230,12 +230,12 @@ test('failed status actions remain retryable without repeating successful action
 
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 1);
+    assert.equal(readAttempts, 0);
     assert.equal(sendAttempts, 1);
 
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 2);
+    assert.equal(readAttempts, 0);
     assert.equal(sendAttempts, 1);
   } finally {
     temp.cleanup();
@@ -281,4 +281,10 @@ test('status automation diagnostics contain action metadata but no status conten
   } finally {
     temp.cleanup();
   }
+});
+
+test('dynamic auto-like chooser always returns an allowed emoji', () => {
+  assert.ok(AUTO_LIKE_EMOJIS.includes(chooseAutoLikeEmoji()));
+  assert.equal(chooseAutoLikeEmoji(() => 0), AUTO_LIKE_EMOJIS[0]);
+  assert.equal(chooseAutoLikeEmoji(() => 0.999), AUTO_LIKE_EMOJIS.at(-1));
 });
