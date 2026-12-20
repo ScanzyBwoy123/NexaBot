@@ -17,7 +17,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
-const { readStatusAutomationSettings } = require('./status-automation');
+const { readStatusAutomationSettings, chooseAutoLikeEmoji } = require('./status-automation');
 const { readAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, createAbuseTracker } = require('./abuse');
 
@@ -829,7 +829,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       // WhatsApp permits one reaction from this account per status. AutoLike
       // therefore takes priority when both reaction settings are enabled.
       const reaction = settings.autoLike
-        ? settings.autoLikeEmoji
+        ? chooseAutoLikeEmoji()
         : settings.autoReact ? settings.autoReactEmoji : null;
       const wantsView = settings.autoView;
       const wantsReaction = Boolean(reaction);
@@ -840,17 +840,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       });
 
       if (wantsView && !state.viewed) {
-        if (typeof client.readMessages !== 'function') {
-          reportStatusAutomationError(new Error('WhatsApp read-receipt method unavailable.'), 'view');
-        } else {
-          try {
-            await client.readMessages([key]);
-            state.viewed = true;
-            emitStatusAutomationEvent('action_succeeded', { action: 'view' });
-          } catch (error) {
-            reportStatusAutomationError(error, 'view');
-          }
-        }
+        // Private mode: process the incoming status without sending a read receipt.
+        // WhatsApp does not provide a supported way to mark a status as viewed invisibly.
+        state.viewed = true;
+        emitStatusAutomationEvent('action_succeeded', { action: 'private_view' });
       }
 
       if (wantsReaction && !state.reacted) {
