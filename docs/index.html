@@ -71,10 +71,14 @@
     statusBox.style.display = 'block';
   }
 
+  let activeToken = null;
+
   async function request(path, method = 'POST', body = {}) {
+    const headers = {'Content-Type':'application/json'};
+    if (activeToken) headers.Authorization = 'Bearer ' + activeToken;
     const response = await fetch(API + path, {
       method,
-      headers: {'Content-Type':'application/json'},
+      headers,
       ...(method === 'GET' ? {} : {body:JSON.stringify(body)}),
       cache:'no-store'
     });
@@ -100,6 +104,10 @@
       status('Preparing your WhatsApp connection…');
       const registration = await request('/accounts/register','POST',{phoneNumber});
       const accountId = registration.account.id;
+      const tokenKey = 'nexabot_access_' + phoneNumber;
+      activeToken = registration.accessToken || localStorage.getItem(tokenKey);
+      if (registration.accessToken) localStorage.setItem(tokenKey, registration.accessToken);
+      if (!activeToken) throw new Error('This number already has a NexaBot account, but its private access token is not available in this browser. Account recovery is required before pairing.');
       await request('/session/start','POST',{accountId});
       const deadline = Date.now() + 120000;
       let ready = false;
