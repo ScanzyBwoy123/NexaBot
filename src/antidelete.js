@@ -9,7 +9,8 @@ function readAntideleteSettings(settingsFile) {
   if (!settingsFile) return { ...DEFAULT_ANTIDELETE_SETTINGS };
   try {
     const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-    return { enabled: settings?.antidelete?.enabled === true };
+    const enabled = settings?.antidelete?.enabled;
+    return { enabled: typeof enabled === 'boolean' ? enabled : DEFAULT_ANTIDELETE_SETTINGS.enabled };
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof SyntaxError) return { ...DEFAULT_ANTIDELETE_SETTINGS };
     throw error;
