@@ -5,7 +5,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { createNexaBot } = require('./index');
-const { createAccountService } = require('./accounts');
+const { createAccountService, normalizePhoneNumber } = require('./accounts');
+const { createSupabaseService } = require('./supabase-rest');
 const { startWhatsApp, requestPairingCode } = require('./whatsapp');
 const { createSessionManager } = require('./session-manager');
 
@@ -190,6 +191,7 @@ function readJsonBody(req) {
 
 function createRequestHandler(options = {}) {
   const accountService = options.accountService || createAccountService({ dataDir: options.dataDir });
+  const supabaseService = options.supabaseService || null;
   const pairingAttempts = new Map();
   const failedPairingCooldowns = new Map();
   const pairingWindowMs = 10 * 60 * 1000;
@@ -203,6 +205,21 @@ function createRequestHandler(options = {}) {
   }
 
   return async (req, res) => {
+    async function getAuthenticatedUser() {
+      if (!supabaseService) {
+        sendJson(res, 503, { success: false, error: 'Authentication service is not configured.' });
+        return null;
+      }
+      const authorization = req.headers.authorization || '';
+      const match = /^Bearer (.+)$/.exec(authorization);
+      const user = match ? await supabaseService.verifyAccessToken(match[1]) : null;
+      if (!user) {
+        sendJson(res, 401, { success: false, error: 'Sign in with a verified email address to continue.' });
+        return null;
+      }
+      return user;
+    }
+
     try {
       const origin = req.headers.origin;
       if (origin === allowedOrigin) {
@@ -274,20 +291,104 @@ function createRequestHandler(options = {}) {
           sendJson(res, 503, { success: false, error: 'Registration is temporarily unavailable.' });
           return;
         }
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        if (!user.email) {
+          sendJson(res, 403, { success: false, error: 'A verified email address is required.' });
+          return;
+        }
+
         const body = await readJsonBody(req);
-        const result = await accountService.registerPendingAccount(body.phoneNumber);
-        sendJson(res, result.existing ? 200 : 201, { success: true, existing: result.existing, account: result.account, ...(result.accessToken ? { accessToken: result.accessToken } : {}), ...(result.requiresRecovery ? { requiresRecovery: true } : {}) });
+        const phoneNumber = normalizePhoneNumber(body.phoneNumber);
+        const existing = await supabaseService.getAccountByPhone(phoneNumber);
+
+        if (existing) {
+          if (existing.auth_user_id !== user.id) {
+            sendJson(res, 409, { success: false, error: 'This WhatsApp number is already registered to another NexaBot account.' });
+            return;
+          }
+          const localAccount = await accountService.seedLegacyAccount(phoneNumber, existing.id);
+          sendJson(res, 200, {
+            success: true,
+            existing: true,
+            account: { id: localAccount.id, phoneNumber: localAccount.phoneNumber, status: localAccount.status },
+            isLifetimeFree: Boolean(existing.is_lifetime_free),
+            subscriptionStatus: existing.subscription_status,
+            trialExpiresAt: existing.trial_expires_at
+          });
+          return;
+        }
+
+        const isLifetimeFree = ['233554279349', '233597650556'].includes(phoneNumber);
+        const trialStartedAt = new Date();
+        const trialExpiresAt = new Date(trialStartedAt.getTime() + 72 * 60 * 60 * 1000);
+        const accountId = crypto.randomUUID();
+        const accountRecord = {
+          id: accountId,
+          phone_e164: phoneNumber,
+          auth_user_id: user.id,
+          account_status: 'pairing_pending',
+          trial_started_at: isLifetimeFree ? null : trialStartedAt.toISOString(),
+          trial_expires_at: isLifetimeFree ? null : trialExpiresAt.toISOString(),
+          is_lifetime_free: isLifetimeFree,
+          subscription_status: isLifetimeFree ? 'free' : 'trialing'
+        };
+
+        let created;
+        try {
+          created = await supabaseService.createAccount(accountRecord);
+        } catch (error) {
+          if (error.status === 409 || error.code === '23505') {
+            const raced = await supabaseService.getAccountByPhone(phoneNumber);
+            if (raced && raced.auth_user_id === user.id) {
+              const localAccount = await accountService.seedLegacyAccount(phoneNumber, raced.id);
+              sendJson(res, 200, {
+                success: true,
+                existing: true,
+                account: { id: localAccount.id, phoneNumber: localAccount.phoneNumber, status: localAccount.status },
+                isLifetimeFree: Boolean(raced.is_lifetime_free),
+                subscriptionStatus: raced.subscription_status,
+                trialExpiresAt: raced.trial_expires_at
+              });
+              return;
+            }
+            sendJson(res, 409, { success: false, error: 'This WhatsApp number is already registered.' });
+            return;
+          }
+          throw error;
+        }
+
+        if (!created?.id) throw new Error('Supabase did not return the created NexaBot account.');
+        const localAccount = await accountService.seedLegacyAccount(phoneNumber, created.id);
+        sendJson(res, 201, {
+          success: true,
+          existing: false,
+          account: { id: localAccount.id, phoneNumber: localAccount.phoneNumber, status: localAccount.status },
+          isLifetimeFree,
+          subscriptionStatus: accountRecord.subscription_status,
+          trialExpiresAt: accountRecord.trial_expires_at
+        });
         return;
       }
 
       async function requireAccountAccess(accountId) {
-        const authorization = req.headers.authorization || '';
-        const match = /^Bearer ([a-f0-9]{64})$/i.exec(authorization);
-        if (!match || !(await accountService.verifyAccountToken(accountId, match[1]))) {
-          sendJson(res, 401, { success: false, error: 'Account authorization required.' });
+        const user = await getAuthenticatedUser();
+        if (!user) return null;
+        if (typeof accountId !== 'string' || !accountId) {
+          sendJson(res, 400, { success: false, error: 'Account ID is required.' });
           return null;
         }
-        return accountService.getAccount(accountId);
+        const ownedAccount = await supabaseService.getAccountForUser(accountId, user.id);
+        if (!ownedAccount) {
+          sendJson(res, 403, { success: false, error: 'You do not have access to this NexaBot account.' });
+          return null;
+        }
+        const localAccount = await accountService.getAccount(accountId);
+        if (!localAccount) {
+          sendJson(res, 404, { success: false, error: 'Local NexaBot account is not initialized.' });
+          return null;
+        }
+        return localAccount;
       }
 
       if (req.method === 'POST' && route === '/session/start') {
@@ -435,6 +536,10 @@ function startServer(options = {}) {
   const config = validateConfiguration(options);
   const dataDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
   const accountService = options.accountService || createAccountService({ dataDir });
+  const supabaseService = options.supabaseService || (
+    process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? createSupabaseService() : null
+  );
   const bot = createNexaBot({ developerIds: config.developerIds, deployerId: config.deployerId });
 
   const createCommandEngine = ({ account } = {}) => {
@@ -452,7 +557,7 @@ function startServer(options = {}) {
     startWhatsApp: options.startWhatsApp || startWhatsApp,
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
-  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine }));
+  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService }));
 
   server.on('error', error => {
     console.error('NexaBot server error:', error.message);
