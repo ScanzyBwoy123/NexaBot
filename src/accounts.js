@@ -117,7 +117,14 @@ function createAccountService(options = {}) {
       const accounts = await readAccounts();
       const byPhone = accounts.find(item => item.phoneNumber === phoneNumber);
       const byId = accounts.find(item => item.id === accountId);
-      if (byPhone || byId) return byPhone || byId;
+      if (byPhone && byPhone.id !== accountId) {
+        throw new Error('Local account ID does not match the verified NexaBot account.');
+      }
+      if (byId && byId.phoneNumber !== phoneNumber) {
+        throw new Error('Local account ID is already assigned to another phone number.');
+      }
+      if (byPhone) return byPhone;
+      if (byId) return byId;
       const account = { id: accountId, phoneNumber, status: 'pairing_pending', createdAt: new Date().toISOString() };
       accounts.push(account);
       await writeAccounts(accounts);
