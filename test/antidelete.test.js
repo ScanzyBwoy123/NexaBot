@@ -10,11 +10,11 @@ const { createNexaBot } = require('../src');
 const { EventEmitter } = require('node:events');
 const { registerMessageHandler } = require('../src/whatsapp');
 
-test('antidelete is disabled by default and persists activation', () => {
+test('antidelete is enabled by default and persists activation', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-'));
   const settingsFile = path.join(directory, 'settings.json');
   try {
-    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: false });
+    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
     updateAntideleteSettings(settingsFile, { enabled: true });
     assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
     updateAntideleteSettings(settingsFile, { enabled: false });
@@ -102,6 +102,7 @@ test('enabled antidelete forwards a cached deleted text message privately to the
 test('disabled antidelete does not retain or forward deleted messages', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-off-'));
   const settingsFile = path.join(directory, 'settings.json');
+  updateAntideleteSettings(settingsFile, { enabled: false });
   const events = new EventEmitter();
   const sent = [];
   const client = {
