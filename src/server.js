@@ -302,6 +302,17 @@ function createRequestHandler(options = {}) {
         const phoneNumber = normalizePhoneNumber(body.phoneNumber);
         const existing = await supabaseService.getAccountByPhone(phoneNumber);
 
+        if (!existing) {
+          const legacyLocalAccount = await accountService.getAccountForPhone(phoneNumber);
+          if (legacyLocalAccount) {
+            sendJson(res, 409, {
+              success: false,
+              error: 'This number has an existing NexaBot record. Secure account linking is required before it can be attached to a new email login.'
+            });
+            return;
+          }
+        }
+
         if (existing) {
           if (existing.auth_user_id !== user.id) {
             sendJson(res, 409, { success: false, error: 'This WhatsApp number is already registered to another NexaBot account.' });
