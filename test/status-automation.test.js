@@ -134,6 +134,7 @@ test('status autoreact is used when autolike is disabled', async () => {
       deployerId: '233240000888',
       settingsFile: temp.file
     });
+    await runCommand(engine, '.autolike off');
     await runCommand(engine, '.autoreact on 🔥');
     const client = {
       ev: event,
