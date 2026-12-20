@@ -323,7 +323,7 @@ function createRequestHandler(options = {}) {
         ]);
         const sessions = options.sessionManager?.getAllSessions?.() || [];
         const sessionsByAccount = new Map(sessions.map(session => [session.accountId, session]));
-        const storageRoot = path.resolve(options.dataDir || process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
+        const storageRoot = path.resolve(process.env.NEXABOT_AUTH_DIR || options.dataDir || process.env.NEXABOT_DATA_DIR || '.nexabot-auth');
         const storageByAccount = new Map(await Promise.all(accounts.map(async account => [
           account.id, await getAccountStorageBytes(storageRoot, account.id)
         ])));
