@@ -717,7 +717,16 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     for (const [key, entry] of antideleteMessageCache) {
       if (now - entry.cachedAt > ANTIDELETE_CACHE_TTL_MS) antideleteMessageCache.delete(key);
     }
-    antideleteMessageCache.set(cacheKey, { raw, cachedAt: now });
+    const entry = { raw, cachedAt: now, media: null, mediaPromise: null };
+    antideleteMessageCache.set(cacheKey, entry);
+    const content = unwrapMessageContent(raw.message);
+    const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
+      .find(type => content?.[type]);
+    if (mediaType && typeof downloadMediaMessage === 'function') {
+      entry.mediaPromise = downloadMediaMessage(raw, 'buffer', {})
+        .then(buffer => { entry.media = buffer; })
+        .catch(error => { handlers.onAntideleteError?.(error, { mediaCache: true }); });
+    }
     while (antideleteMessageCache.size > ANTIDELETE_CACHE_LIMIT) {
       antideleteMessageCache.delete(antideleteMessageCache.keys().next().value);
     }
@@ -759,6 +768,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     if (!/^[1-9]\d{7,14}$/.test(deployerNumber) || typeof client.sendMessage !== 'function') return;
 
     const original = cached.raw;
+    if (cached.mediaPromise) await cached.mediaPromise;
     const chatId = original.key.remoteJid;
     const senderId = original.key.participantPn || original.key.participant || chatId;
     let groupName = 'Private chat';
@@ -778,7 +788,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       .find(type => content?.[type]);
     if (mediaType && typeof downloadMediaMessage === 'function') {
       try {
-        const buffer = await downloadMediaMessage(original, 'buffer', {});
+        const buffer = cached.media || await downloadMediaMessage(original, 'buffer', {});
         const source = content[mediaType];
         const field = mediaType.replace('Message', '');
         const payload = { [field]: buffer };
