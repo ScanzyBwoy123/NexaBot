@@ -23,6 +23,9 @@ function readStatusAutomationSettings(settingsFile) {
   try {
     const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
     const saved = settings?.statusAutomation;
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      return { ...DEFAULT_STATUS_AUTOMATION };
+    }
     return {
       autoView: saved?.autoView === true,
       autoLike: saved?.autoLike === true,
