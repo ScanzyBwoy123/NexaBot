@@ -33,6 +33,12 @@
     .status{display:none;margin-top:15px;padding:12px 13px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
     .steps{margin:22px 0 0;padding:17px 0 0;border-top:1px solid #24473c;color:var(--muted);font-size:13px;line-height:1.8}
     .steps strong{color:#e9fff4}
+    .auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+    .auth-actions button{margin:0;min-height:44px;background:#20483b;color:#effff7;border:1px solid #39745e}
+    .auth-status{display:none;margin-top:14px;padding:12px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+    .auth-status.error{background:#4a2224;color:#ffd9d9}
+    .account-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;color:var(--muted);font-size:12px}
+    .account-bar button{width:auto;min-height:34px;margin:0;padding:0 12px;background:#20483b;color:#effff7;border:1px solid #39745e;font-size:12px}
     footer{text-align:center;color:#77958a;font-size:12px;margin-top:19px}
     @media(max-width:420px){body{padding:18px}.panel{padding:21px}}
   </style>
@@ -44,7 +50,25 @@
     <h1>NexaBot</h1>
     <div class="tagline">Connect your WhatsApp in seconds</div>
   </header>
-  <section class="panel">
+  <section class="panel" id="authPanel">
+    <h2 id="authTitle">Sign in to NexaBot</h2>
+    <p class="intro" id="authDescription">Use your email and password to manage your WhatsApp connections.</p>
+    <label for="authEmail">Email address</label>
+    <input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com">
+    <label for="authPassword" id="authPasswordLabel" style="margin-top:15px">Password</label>
+    <input id="authPassword" type="password" autocomplete="current-password" placeholder="At least 8 characters">
+    <button id="authSubmit" class="primary" type="button">Sign in</button>
+    <div class="auth-actions">
+      <button id="authToggle" type="button">Create account</button>
+      <button id="authReset" type="button">Forgot password?</button>
+    </div>
+    <div class="auth-status" id="authStatus" role="status" aria-live="polite"></div>
+  </section>
+  <section class="panel" id="pairingPanel" hidden>
+    <div class="account-bar">
+      <span id="signedInEmail">Signed in</span>
+      <button id="signOutButton" type="button">Sign out</button>
+    </div>
     <h2>Pair your WhatsApp</h2>
     <p class="intro">Enter your WhatsApp number with its country code. Generate a secure pairing code, copy it, and link your device.</p>
     <div class="method-switch" role="group" aria-label="Connection method">
@@ -70,8 +94,125 @@
   </section>
   <footer>One simple pairing page · NexaBot</footer>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
+  const SUPABASE_URL = 'https://dchmgbhywyvprnhcjuma.supabase.co';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Z7IAXc3Mcot4omAC6Al5EQ_7FR2vk99';
+  const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+  });
+  const authPanel = document.getElementById('authPanel');
+  const pairingPanel = document.getElementById('pairingPanel');
+  const authTitle = document.getElementById('authTitle');
+  const authDescription = document.getElementById('authDescription');
+  const authEmail = document.getElementById('authEmail');
+  const authPassword = document.getElementById('authPassword');
+  const authPasswordLabel = document.getElementById('authPasswordLabel');
+  const authSubmit = document.getElementById('authSubmit');
+  const authToggle = document.getElementById('authToggle');
+  const authReset = document.getElementById('authReset');
+  const authStatus = document.getElementById('authStatus');
+  const signedInEmail = document.getElementById('signedInEmail');
+  let authMode = 'login';
+
+  function showAuthStatus(message, isError = false) {
+    authStatus.textContent = message;
+    authStatus.classList.toggle('error', isError);
+    authStatus.style.display = 'block';
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    authStatus.style.display = 'none';
+    authPasswordLabel.textContent = mode === 'recovery' ? 'New password' : 'Password';
+    authPassword.autocomplete = mode === 'recovery' ? 'new-password' : (mode === 'signup' ? 'new-password' : 'current-password');
+    authTitle.textContent = mode === 'signup' ? 'Create your NexaBot account' : mode === 'recovery' ? 'Set a new password' : 'Sign in to NexaBot';
+    authDescription.textContent = mode === 'signup'
+      ? 'Create an account with your email. Verify your email before connecting WhatsApp.'
+      : mode === 'recovery'
+        ? 'Choose a new password for your NexaBot account.'
+        : 'Use your verified email and password to manage your WhatsApp connections.';
+    authSubmit.textContent = mode === 'signup' ? 'Create account' : mode === 'recovery' ? 'Save new password' : 'Sign in';
+    authToggle.style.display = mode === 'recovery' ? 'none' : 'block';
+    authReset.style.display = mode === 'recovery' || mode === 'signup' ? 'none' : 'block';
+    authToggle.textContent = mode === 'signup' ? 'Back to sign in' : 'Create account';
+  }
+
+  function showAuthenticatedSession(session) {
+    const isSignedIn = Boolean(session?.access_token);
+    authPanel.hidden = isSignedIn;
+    pairingPanel.hidden = !isSignedIn;
+    if (session?.user?.email) signedInEmail.textContent = session.user.email;
+  }
+
+  authToggle.addEventListener('click', () => setAuthMode(authMode === 'signup' ? 'login' : 'signup'));
+
+  authSubmit.addEventListener('click', async () => {
+    const email = authEmail.value.trim();
+    const password = authPassword.value;
+    if (!email) return showAuthStatus('Enter your email address.', true);
+    if (password.length < 8) return showAuthStatus('Use a password with at least 8 characters.', true);
+    authSubmit.disabled = true;
+    try {
+      if (authMode === 'signup') {
+        const { data, error } = await supabaseClient.auth.signUp({
+          email, password,
+          options: { emailRedirectTo: window.location.origin + window.location.pathname }
+        });
+        if (error) throw error;
+        if (data.session) showAuthenticatedSession(data.session);
+        else showAuthStatus('Account created. Check your inbox and verify your email before signing in.');
+      } else if (authMode === 'recovery') {
+        const { error } = await supabaseClient.auth.updateUser({ password });
+        if (error) throw error;
+        setAuthMode('login');
+        showAuthStatus('Password updated. Sign in with your new password.');
+      } else {
+        const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        showAuthenticatedSession(data.session);
+      }
+    } catch (error) {
+      showAuthStatus(error.message || 'Authentication failed. Try again.', true);
+    } finally {
+      authSubmit.disabled = false;
+    }
+  });
+
+  authReset.addEventListener('click', async () => {
+    const email = authEmail.value.trim();
+    if (!email) return showAuthStatus('Enter your email address first.', true);
+    authReset.disabled = true;
+    try {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin + window.location.pathname
+      });
+      if (error) throw error;
+      showAuthStatus('If an account exists for that email, a password reset link has been sent.');
+    } catch (error) {
+      showAuthStatus(error.message || 'Could not request a password reset.', true);
+    } finally {
+      authReset.disabled = false;
+    }
+  });
+
+  document.getElementById('signOutButton').addEventListener('click', async () => {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) showAuthStatus(error.message || 'Sign out failed.', true);
+  });
+
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      authPanel.hidden = false;
+      pairingPanel.hidden = true;
+      setAuthMode('recovery');
+      return;
+    }
+    if (event === 'SIGNED_OUT') setAuthMode('login');
+    showAuthenticatedSession(session);
+  });
+
   const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
   const phoneInput = document.getElementById('phone');
   const generateButton = document.getElementById('generate');
@@ -109,11 +250,10 @@
     statusBox.style.display = 'block';
   }
 
-  let activeToken = null;
-
   async function request(path, method = 'POST', body = {}) {
-    const headers = {'Content-Type':'application/json'};
-    if (activeToken) headers.Authorization = 'Bearer ' + activeToken;
+    const { data: sessionData } = await supabaseClient.auth.getSession();
+    if (!sessionData.session?.access_token) throw new Error('Sign in with your verified email before continuing.');
+    const headers = {'Content-Type':'application/json', Authorization:'Bearer ' + sessionData.session.access_token};
     const response = await fetch(API + path, {
       method,
       headers,
@@ -144,10 +284,11 @@
       status('Preparing your WhatsApp connection…');
       const registration = await request('/accounts/register','POST',{phoneNumber});
       const accountId = registration.account.id;
-      const tokenKey = 'nexabot_access_' + phoneNumber;
-      activeToken = registration.accessToken || localStorage.getItem(tokenKey);
-      if (registration.accessToken) localStorage.setItem(tokenKey, registration.accessToken);
-      if (!activeToken) throw new Error('This number already has a NexaBot account, but its private access token is not available in this browser. Account recovery is required before pairing.');
+      if (registration.isLifetimeFree) {
+        status('Developer/test account: lifetime access is enabled.');
+      } else if (registration.trialExpiresAt) {
+        status('Your 3-day free trial is active until ' + new Date(registration.trialExpiresAt).toLocaleString() + '.');
+      }
       await request('/session/start','POST',{accountId});
       const deadline = Date.now() + 120000;
       let ready = false;
