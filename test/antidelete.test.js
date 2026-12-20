@@ -18,7 +18,7 @@ test('antidelete is enabled by default and persists activation', () => {
     updateAntideleteSettings(settingsFile, { enabled: true });
     assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
     updateAntideleteSettings(settingsFile, { enabled: false });
-    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
+    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: false });
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -37,7 +37,7 @@ test('antidelete activation is restricted to the configured owner', async () => 
       reply: async message => replies.push(message)
     });
     assert.equal(denied.code, 'OWNER_ONLY');
-    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: false });
+    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
 
     const enabled = await engine.handle({
       text: '.antidelete on', senderId: ownerId,
