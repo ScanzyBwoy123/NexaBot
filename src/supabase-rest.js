@@ -130,6 +130,44 @@ function createSupabaseService(options = {}) {
     });
   }
 
+  async function incrementUsageMetric(accountId, metric, increment = 1) {
+    const response = await fetchImpl(baseUrl + '/rest/v1/rpc/increment_usage_metric', {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: 'Bearer ' + serviceKey,
+        'Content-Type': 'application/json',
+        'Content-Profile': 'nexabot',
+        'Accept-Profile': 'nexabot'
+      },
+      body: JSON.stringify({
+        p_account_id: accountId,
+        p_metric: metric,
+        p_increment: increment
+      })
+    });
+    if (!response.ok) {
+      const body = await response.text();
+      const error = new Error('Usage metric update failed.');
+      error.status = response.status;
+      error.details = body.slice(0, 300);
+      throw error;
+    }
+  }
+
+  async function listUsageMetrics(days = 30) {
+    const safeDays = Math.min(Math.max(Number(days) || 30, 1), 90);
+    const from = new Date(Date.now() - safeDays * 86400000).toISOString().slice(0, 10);
+    const query = new URLSearchParams({
+      select: 'account_id,usage_date,messages_received,commands_processed,media_received,automation_events',
+      usage_date: 'gte.' + from,
+      order: 'usage_date.desc',
+      limit: '5000'
+    });
+    const rows = await request('/rest/v1/usage_daily?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
   return {
     verifyAccessToken,
     getAccountByPhone,
