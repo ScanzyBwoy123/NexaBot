@@ -16,6 +16,9 @@ function createSupabaseService(options = {}) {
         apikey: serviceKey,
         Authorization: 'Bearer ' + serviceKey,
         'Content-Type': 'application/json',
+        ...(path.startsWith('/rest/v1/') ? {
+          [init.method === 'POST' || init.method === 'PATCH' || init.method === 'PUT' ? 'Content-Profile' : 'Accept-Profile']: 'nexabot'
+        } : {}),
         ...(init.headers || {})
       }
     });
