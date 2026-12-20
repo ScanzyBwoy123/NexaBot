@@ -17,7 +17,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const { createIdentityResolver } = require('./core/identityResolver');
-const { readStatusAutomationSettings, chooseAutoLikeEmoji } = require('./status-automation');
+const { createStatusEngine, createStatusClientAdapter } = require('./status-engine');
 const { readAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, createAbuseTracker } = require('./abuse');
 
@@ -424,7 +424,6 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const suppressedTimers = new Map();
   let pendingReplyCount = 0;
   const bufferedOutgoingMessages = [];
-  const statusAutomationStates = new Map();
   const antideleteMessageCache = new Map();
   const ANTIDELETE_CACHE_LIMIT = 1000;
   const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -778,113 +777,6 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     await client.sendMessage(ownerJid, { text: `${header}\n\n${body}` });
   }
 
-  function emitStatusAutomationEvent(event, details = {}) {
-    if (typeof handlers.onAutomationEvent !== 'function') return;
-    try { handlers.onAutomationEvent({ event, ...details }); } catch {}
-  }
-
-  function reportStatusAutomationError(error, action) {
-    emitStatusAutomationEvent('action_failed', {
-      action,
-      errorName: error?.name || 'Error'
-    });
-    if (typeof handlers.onAutomationError === 'function') {
-      try { handlers.onAutomationError(error, { action }); } catch {}
-    }
-  }
-
-  function buildStatusJidList(key) {
-    return [...new Set([
-      key?.participant,
-      key?.participantPn,
-      client.user?.id
-    ].filter(value => typeof value === 'string' && value.trim()))];
-  }
-
-  async function handleStatusMessage(raw) {
-    const key = raw?.key;
-    if (!key || key.remoteJid !== 'status@broadcast' || key.fromMe || !key.id) return;
-
-    const statusId = key.id;
-    let state = statusAutomationStates.get(statusId);
-    if (!state) {
-      state = { viewed: false, reacted: false, complete: false, inFlight: null };
-      statusAutomationStates.set(statusId, state);
-      while (statusAutomationStates.size > 500) {
-        statusAutomationStates.delete(statusAutomationStates.keys().next().value);
-      }
-    }
-    if (state.complete) return;
-    if (state.inFlight) return state.inFlight;
-
-    state.inFlight = (async () => {
-      let settings;
-      try {
-        settings = readStatusAutomationSettings(commandEngine.settingsFile);
-      } catch (error) {
-        reportStatusAutomationError(error, 'settings');
-        return;
-      }
-
-      // WhatsApp permits one reaction from this account per status. AutoLike
-      // therefore takes priority when both reaction settings are enabled.
-      const reaction = settings.autoLike
-        ? chooseAutoLikeEmoji()
-        : settings.autoReact ? settings.autoReactEmoji : null;
-      const wantsView = settings.autoView;
-      const wantsReaction = Boolean(reaction);
-
-      emitStatusAutomationEvent('status_received', {
-        autoViewEnabled: wantsView,
-        reactionEnabled: wantsReaction
-      });
-
-      if (wantsView && !state.viewed) {
-        if (typeof client.readMessages !== 'function') {
-          reportStatusAutomationError(new Error('WhatsApp read-receipt method unavailable.'), 'view');
-        } else {
-          try {
-            await client.readMessages([key]);
-            state.viewed = true;
-            emitStatusAutomationEvent('action_succeeded', { action: 'view' });
-          } catch (error) {
-            reportStatusAutomationError(error, 'view');
-          }
-        }
-      }
-
-      if (wantsReaction && !state.reacted) {
-        if (typeof client.sendMessage !== 'function') {
-          reportStatusAutomationError(new Error('WhatsApp message-send method unavailable.'), 'reaction');
-        } else {
-          const statusJidList = buildStatusJidList(key);
-          if (!statusJidList.length) {
-            reportStatusAutomationError(new Error('Status participant identity unavailable.'), 'reaction');
-          } else {
-            try {
-              await client.sendMessage('status@broadcast', {
-                react: { text: reaction, key }
-              }, { statusJidList });
-              state.reacted = true;
-              emitStatusAutomationEvent('action_succeeded', { action: 'reaction' });
-            } catch (error) {
-              reportStatusAutomationError(error, 'reaction');
-            }
-          }
-        }
-      }
-
-      state.complete = (!wantsView || state.viewed) && (!wantsReaction || state.reacted);
-      if (state.complete) emitStatusAutomationEvent('status_completed');
-    })();
-
-    try {
-      await state.inFlight;
-    } finally {
-      state.inFlight = null;
-    }
-  }
-
   function handleBaileysMessage(raw) {
     if (!raw?.key?.remoteJid || !raw.message) return;
     const fromMe = Boolean(raw.key.fromMe);
@@ -944,7 +836,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         // Status updates can arrive in append batches as well as notify events.
         // Always process status broadcasts, but never replay historical chat commands.
         if (message?.key?.remoteJid === 'status@broadcast') {
-          void handleStatusMessage(message);
+          try { handlers.onStatusMessage?.(message); } catch (error) {
+            handlers.onAutomationError?.(error, { action: 'status_event' });
+          }
           continue;
         }
         if (event?.type && event.type !== 'notify') continue;
@@ -993,6 +887,8 @@ async function startWhatsApp(options = {}) {
   let reconnectAttempts = 0;
   let reconnecting = false;
   let authenticatedNotified = false;
+  const statusEngine = createStatusEngine();
+  let statusAdapter = null;
   let resetAuthPending = options.resetAuth === true;
 
   function notifyAuthenticated() {
@@ -1020,6 +916,8 @@ async function startWhatsApp(options = {}) {
     },
     async destroy() {
       stopped = true;
+      statusEngine.stop(clientId);
+      statusAdapter = null;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = null;
       if (activeSocket && typeof activeSocket.end === 'function') {
@@ -1047,6 +945,7 @@ async function startWhatsApp(options = {}) {
 
     activeSocket = socket;
     activeAuthState = socket.nexabotAuth;
+    statusAdapter = createStatusClientAdapter(socket);
 
     socket.ev.on('creds.update', credentials => {
       void socket.nexabotAuth.saveCreds().catch(error => {
@@ -1059,11 +958,23 @@ async function startWhatsApp(options = {}) {
     });
 
     registerWhatsAppEvents(socket, { ...options, onAuthenticated: notifyAuthenticated });
-    registerMessageHandler(socket, commandEngine, options);
+    registerMessageHandler(socket, commandEngine, {
+      ...options,
+      onStatusMessage: raw => statusAdapter?.publish(raw)
+    });
 
     socket.ev.on('connection.update', update => {
-      if (update.connection === 'open') reconnectAttempts = 0;
+      if (update.connection === 'open') {
+        reconnectAttempts = 0;
+        statusEngine.start(clientId, statusAdapter, {
+          settingsFile: commandEngine.settingsFile,
+          onEvent: event => options.onAutomationEvent?.(event),
+          onError: (error, context) => options.onAutomationError?.(error, context)
+        });
+      }
       if (update.connection !== 'close' || stopped) return;
+      statusEngine.stop(clientId);
+      statusAdapter = null;
       const disconnectError = update.lastDisconnect?.error;
       const statusCode = disconnectError?.output?.statusCode;
       const statusReason = Object.entries(DisconnectReason)
