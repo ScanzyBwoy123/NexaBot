@@ -736,7 +736,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
     // Each customer's bot reports deleted messages to its own deployer,
     // never to the platform developer or another customer's account.
-    const deployerIdentity = commandEngine.deployerId || commandEngine.ownerId;
+    const deployerIdentity = commandEngine.deployerId;
     const deployerNumber = typeof deployerIdentity === 'string'
       ? deployerIdentity.replace(/[^0-9]/g, '')
       : '';
