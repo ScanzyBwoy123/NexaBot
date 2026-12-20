@@ -4,7 +4,7 @@ NexaBot uses the existing Dangote Supabase project. Do not create another projec
 
 ## Northflank environment
 
-Set these variables on the NexaBot service:
+Set these variables on the NexaBot service. After deployment, open the API health endpoint at `https://p01--nexabot--6tbybh762pv4.code.run/health`; it should return `authConfigured: true`.
 
 - `SUPABASE_URL=https://dchmgbhywyvprnhcjuma.supabase.co`
 - `SUPABASE_SERVICE_ROLE_KEY=<the project's server-side service_role key>`
