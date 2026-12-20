@@ -27,10 +27,10 @@ function readStatusAutomationSettings(settingsFile) {
       return { ...DEFAULT_STATUS_AUTOMATION };
     }
     return {
-      autoView: saved?.autoView === true,
-      autoLike: saved?.autoLike === true,
+      autoView: typeof saved?.autoView === 'boolean' ? saved.autoView : DEFAULT_STATUS_AUTOMATION.autoView,
+      autoLike: typeof saved?.autoLike === 'boolean' ? saved.autoLike : DEFAULT_STATUS_AUTOMATION.autoLike,
       autoLikeEmoji: validReactionEmoji(saved?.autoLikeEmoji) ? saved.autoLikeEmoji : DEFAULT_STATUS_AUTOMATION.autoLikeEmoji,
-      autoReact: saved?.autoReact === true,
+      autoReact: typeof saved?.autoReact === 'boolean' ? saved.autoReact : DEFAULT_STATUS_AUTOMATION.autoReact,
       autoReactEmoji: validReactionEmoji(saved?.autoReactEmoji) ? saved.autoReactEmoji : DEFAULT_STATUS_AUTOMATION.autoReactEmoji
     };
   } catch (error) {
