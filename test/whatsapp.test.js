@@ -1673,3 +1673,64 @@ test('retry message store reports safe cache outcomes without exposing message i
     await require('node:fs').promises.rm(root, { recursive: true, force: true });
   }
 });
+
+
+test('NexaBot anti-delete recovers revokes from all WA-AutoBot Baileys event paths', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerMessageHandler } = require('../src/whatsapp');
+  const ev = new EventEmitter();
+  const sent = [];
+  const client = {
+    ev,
+    user: { id: '233241234567@s.whatsapp.net' },
+    sendMessage: async (...args) => { sent.push(args); return { key: { id: 'alert-' + sent.length } }; }
+  };
+  const commandEngine = createMockCommandEngine(async () => {});
+  commandEngine.deployerId = '233240000888';
+  commandEngine.ownerId = '233554279349';
+  commandEngine.authorizer = { authorize: () => ({ allowed: true }) };
+  registerMessageHandler(client, commandEngine);
+
+  const cache = (id, fromMe = false) => ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: { remoteJid: '233240000777@s.whatsapp.net', fromMe, id },
+      message: { conversation: 'original ' + id }
+    }]
+  });
+  const flush = async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+
+  cache('revoke-upsert');
+  ev.emit('messages.upsert', {
+    type: 'notify',
+    messages: [{
+      key: { remoteJid: '233240000777@s.whatsapp.net', fromMe: false, id: 'revoke-event-1' },
+      message: { protocolMessage: {
+        key: { remoteJid: '233240000777@s.whatsapp.net', fromMe: false, id: 'revoke-upsert' },
+        type: 'REVOKE'
+      } }
+    }]
+  });
+
+  cache('revoke-delete');
+  ev.emit('messages.delete', {
+    keys: [{ remoteJid: '233240000777@s.whatsapp.net', fromMe: false, id: 'revoke-delete' }]
+  });
+
+  cache('revoke-stub');
+  ev.emit('messages.update', [{
+    key: { remoteJid: '233240000777@s.whatsapp.net', fromMe: false, id: 'revoke-stub' },
+    update: { messageStubType: 'REVOKE' }
+  }]);
+
+  await flush();
+  assert.equal(sent.length, 3);
+  for (const [jid, payload] of sent) {
+    assert.equal(jid, '233240000888@s.whatsapp.net');
+    assert.match(payload.text, /original revoke-/);
+  }
+  assert.ok(sent.every(([, payload]) => !payload.text.includes('233554279349')));
+});
