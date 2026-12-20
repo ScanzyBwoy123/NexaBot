@@ -49,7 +49,7 @@ function createSupabaseService(options = {}) {
 
   async function getAccountByPhone(phoneNumber) {
     const query = new URLSearchParams({
-      select: 'id,phone_e164,auth_user_id,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      select: 'id,phone_e164,auth_user_id,customer_email,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
       phone_e164: 'eq.' + phoneNumber,
       limit: '1'
     });
@@ -90,6 +90,38 @@ function createSupabaseService(options = {}) {
     return Array.isArray(rows) ? rows : [];
   }
 
+  async function listAccounts() {
+    const query = new URLSearchParams({
+      select: 'id,phone_e164,auth_user_id,customer_email,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      order: 'trial_expires_at.asc.nullslast',
+      limit: '500'
+    });
+    const rows = await request('/rest/v1/accounts?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function recordAdminEvent(event) {
+    await request('/rest/v1/admin_events', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({
+        account_id: event.accountId || null,
+        event_type: event.type,
+        details: event.details || {}
+      })
+    });
+  }
+
+  async function listAdminEvents(limit = 100) {
+    const query = new URLSearchParams({
+      select: 'id,account_id,event_type,details,created_at',
+      order: 'created_at.desc',
+      limit: String(Math.min(Math.max(Number(limit) || 100, 1), 200))
+    });
+    const rows = await request('/rest/v1/admin_events?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
   async function updateSubscriptionStatus(accountId, status) {
     await request('/rest/v1/accounts?id=eq.' + encodeURIComponent(accountId), {
       method: 'PATCH',
@@ -104,6 +136,9 @@ function createSupabaseService(options = {}) {
     getAccountForUser,
     createAccount,
     listExpiredAccounts,
+    listAccounts,
+    recordAdminEvent,
+    listAdminEvents,
     updateSubscriptionStatus
   };
 }
