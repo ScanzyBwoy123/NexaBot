@@ -98,3 +98,40 @@ test('storage diagnostic requires its secret and reports only safe storage metad
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test('protected recovery rotates only the designated new test account token', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-token-recovery-'));
+  const previousSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+  const service = createAccountService({ dataDir: dir });
+  try {
+    const accountId = '36af0ab3-8015-447d-9025-afd2876292e8';
+    const registered = await service.registerPendingAccount('0597650556');
+    assert.equal(registered.account.id, accountId);
+    process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET = 'test-admin-secret';
+    const handler = createRequestHandler({ accountService: service });
+    const req = Readable.from([]);
+    req.method = 'POST';
+    req.url = '/admin/accounts/new-test-token';
+    req.headers = { authorization: 'Bearer test-admin-secret' };
+    let status;
+    let body;
+    const res = {
+      headersSent: false,
+      setHeader() {},
+      writeHead(code) { status = code; this.headersSent = true; },
+      end(value) { body = value; }
+    };
+    await handler(req, res);
+    const result = JSON.parse(body);
+    assert.equal(status, 200);
+    assert.equal(result.account.id, accountId);
+    assert.equal(await service.verifyAccountToken(accountId, registered.accessToken), false);
+    assert.equal(await service.verifyAccountToken(accountId, result.accessToken), true);
+    assert.equal(await service.getAccount('f7d2c2cb-ea19-42de-a2ed-1de467a65624'), null);
+  } finally {
+    if (previousSecret === undefined) delete process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+    else process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET = previousSecret;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
