@@ -196,9 +196,19 @@ async function stopSession(accountId) {
 
   return session.stopPromise;
 }
+  function getAllSessions() {
+    return Array.from(sessions.values(), session => ({
+      accountId: session.accountId,
+      status: session.status,
+      createdAt: session.createdAt,
+      pairingReady: !session.stopping && Boolean(session.client)
+    }));
+  }
+
   return {
     startSession,
     getSession,
+    getAllSessions,
     getClient,
     stopSession,
     restartSession
