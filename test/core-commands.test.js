@@ -72,3 +72,23 @@ test('configured command prefix is reflected in the menu', async () => {
   assert.match(replies[0], /!ping/);
   assert.match(replies[0], /!help/);
 });
+
+
+test('owner command sends the bundled owner photo with accurate owner and developer details', async () => {
+  const { createCommands } = require('../src/commands');
+  const { CommandEngine } = require('../src/core/commandEngine');
+  const engine = new CommandEngine({
+    deployerId: DEPLOYER_ID,
+    commands: createCommands()
+  });
+  const { replies } = await run(engine, '.owner');
+  const payload = replies[0];
+
+  assert.equal(typeof payload, 'object');
+  assert.ok(Buffer.isBuffer(payload.image));
+  assert.ok(payload.image.length > 0);
+  assert.match(payload.caption, /Junior Dangote/);
+  assert.match(payload.caption, /Owner & Lead Developer/);
+  assert.match(payload.caption, /ByteHarbor/);
+  assert.match(payload.caption, /NexaBot/);
+});

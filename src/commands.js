@@ -254,9 +254,24 @@ function createCommands(options = {}) {
         execute = async () => ({ message: `⚙️ *NexaBot Settings*\nCommand prefix: ${getPrefix()}\nYour WhatsApp session is managed separately from other customer sessions.` });
         break;
       case 'owner':
-        execute = async () => ({
-          message: '👤 *NexaBot Owner & Developer*\n' + (options.ownerName || 'Junior Dangote') + '\nOrganisation: Junior Dangote\nUse .ownerinfo or .support for official contact details.'
-        });
+        execute = async () => {
+          const caption = [
+            '👤 *NEXABOT OWNER & LEAD DEVELOPER*',
+            '',
+            '👨‍💻 *Junior Dangote*',
+            'Role: Creator, Owner & Lead Developer',
+            'Bot: NexaBot',
+            'Platform: ByteHarbor',
+            'Speciality: WhatsApp Automation',
+            '',
+            'Built and managed by Junior Dangote.',
+            '🚀 *Powered by NexaBot | ByteHarbor*'
+          ].join('\n');
+          const imageFile = path.join(__dirname, '..', 'assets', 'junior-dangote-owner.webp.base64');
+          if (!fs.existsSync(imageFile)) return { message: caption };
+          const image = Buffer.from(fs.readFileSync(imageFile, 'utf8').trim(), 'base64');
+          return { message: { image, caption } };
+        };
         break;
       case 'ownerinfo':
         execute = async () => ({
