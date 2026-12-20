@@ -242,6 +242,28 @@ function createRequestHandler(options = {}) {
         return;
       }
 
+      if (req.method === 'POST' && route === '/admin/accounts/new-test-token') {
+        const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!expectedSecret) {
+          sendJson(res, 503, { success: false, error: 'Account administration is not configured.' });
+          return;
+        }
+        if (!match || !matchesStorageDiagnosticSecret(match[1], expectedSecret)) {
+          sendJson(res, 401, { success: false, error: 'Unauthorized.' });
+          return;
+        }
+        const account = await accountService.getAccount('36af0ab3-8015-447d-9025-afd2876292e8');
+        if (!account || account.phoneNumber !== '233597650556') {
+          sendJson(res, 404, { success: false, error: 'The designated new test account was not found.' });
+          return;
+        }
+        const rotated = await accountService.rotateAccountToken(account.id);
+        sendJson(res, 200, { success: true, account: rotated.account, accessToken: rotated.accessToken });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/accounts') {
         sendJson(res, 403, { success: false, error: 'Account listing is private.' });
         return;
