@@ -189,6 +189,29 @@ function readJsonBody(req) {
   });
 }
 
+async function getAccountStorageBytes(storageRoot, accountId) {
+  if (typeof accountId !== 'string' || !/^[0-9a-f-]{36}$/i.test(accountId)) return 0;
+  const accountRoot = path.resolve(storageRoot, accountId);
+  if (!accountRoot.startsWith(path.resolve(storageRoot) + path.sep)) return 0;
+  async function measure(directory) {
+    let total = 0;
+    let entries;
+    try { entries = await fs.promises.readdir(directory, { withFileTypes: true }); }
+    catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+    for (const entry of entries) {
+      const target = path.join(directory, entry.name);
+      if (entry.isDirectory()) total += await measure(target);
+      else if (entry.isFile()) {
+        try { total += (await fs.promises.stat(target)).size; } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+      }
+    }
+    return total;
+  }
+  return measure(accountRoot);
+}
+
 function createUsageRecorder(supabaseService) {
   const pending = new Map();
   let flushing = false;
@@ -300,6 +323,10 @@ function createRequestHandler(options = {}) {
         ]);
         const sessions = options.sessionManager?.getAllSessions?.() || [];
         const sessionsByAccount = new Map(sessions.map(session => [session.accountId, session]));
+        const storageRoot = path.resolve(options.dataDir || process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
+        const storageByAccount = new Map(await Promise.all(accounts.map(async account => [
+          account.id, await getAccountStorageBytes(storageRoot, account.id)
+        ])));
         const usageByAccount = new Map();
         for (const row of usageRows) {
           const total = usageByAccount.get(row.account_id) || { messagesReceived: 0, commandsProcessed: 0, mediaReceived: 0, automationEvents: 0 };
@@ -332,7 +359,8 @@ function createRequestHandler(options = {}) {
               status: session?.status || 'stopped',
               uptimeSeconds: session?.createdAt ? Math.max(0, Math.floor((now - Date.parse(session.createdAt)) / 1000)) : 0
             },
-            usageLast30Days: usageByAccount.get(account.id) || { messagesReceived: 0, commandsProcessed: 0, mediaReceived: 0, automationEvents: 0 }
+            usageLast30Days: usageByAccount.get(account.id) || { messagesReceived: 0, commandsProcessed: 0, mediaReceived: 0, automationEvents: 0 },
+            storageBytes: storageByAccount.get(account.id) || 0
           };
         });
         const memory = process.memoryUsage();
@@ -822,7 +850,7 @@ function startServer(options = {}) {
     startWhatsApp: options.startWhatsApp || startWhatsApp,
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
-  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, usageRecorder }));
+  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, usageRecorder, dataDir }));
   server.on('close', () => { void usageRecorder.close(); });
 
   let expiryMonitor = null;
