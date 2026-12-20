@@ -181,8 +181,13 @@ test('status automation ignores own statuses but processes status broadcasts in 
       message: { conversation: 'own status' }
     };
     const old = {
-      key: { remoteJid: 'status@broadcast', fromMe: false, id: 'old-status' },
-      message: { conversation: 'old status' }
+      key: {
+        remoteJid: 'status@broadcast',
+        participant: '233241234567@s.whatsapp.net',
+        fromMe: false,
+        id: 'old-status'
+      },
+      message: { conversation: 'status content' }
     };
     event.emit('messages.upsert', { type: 'notify', messages: [own] });
     event.emit('messages.upsert', { type: 'append', messages: [old] });
