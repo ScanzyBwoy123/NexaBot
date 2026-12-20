@@ -67,7 +67,7 @@ test('status automation commands persist independent toggles and emoji values', 
   }
 });
 
-test('status automations privately process statuses and send one dynamic like reaction', async () => {
+test('status automations send a real view receipt and one dynamic like reaction', async () => {
   const temp = temporarySettingsFile();
   const event = new EventEmitter();
   const read = [];
@@ -105,7 +105,8 @@ test('status automations privately process statuses and send one dynamic like re
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
 
-    assert.equal(read.length, 0, 'private auto-view must not send a read receipt');
+    assert.equal(read.length, 1, 'auto-view must send one read receipt');
+    assert.equal(read[0], status.key);
     assert.equal(sent.length, 1);
     assert.ok(AUTO_LIKE_EMOJIS.includes(sent[0][1].react.text));
     assert.equal(sent[0][0], 'status@broadcast');
@@ -159,7 +160,7 @@ test('status autoreact is used when autolike is disabled', async () => {
   }
 });
 
-test('status automation ignores own statuses and history sync events', async () => {
+test('status automation ignores own statuses but processes status broadcasts in append events', async () => {
   const temp = temporarySettingsFile();
   const event = new EventEmitter();
   const sent = [];
@@ -186,14 +187,14 @@ test('status automation ignores own statuses and history sync events', async () 
     event.emit('messages.upsert', { type: 'notify', messages: [own] });
     event.emit('messages.upsert', { type: 'append', messages: [old] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(sent.length, 0);
+    assert.equal(sent.length, 1, 'append status broadcast should be processed');
   } finally {
     temp.cleanup();
   }
 });
 
 
-test('private auto-view does not send read receipts and reaction failures remain retryable', async () => {
+test('auto-view retries failed read receipts and reaction failures remain retryable', async () => {
   const temp = temporarySettingsFile();
   const event = new EventEmitter();
   let readAttempts = 0;
@@ -231,12 +232,12 @@ test('private auto-view does not send read receipts and reaction failures remain
 
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 0);
+    assert.equal(readAttempts, 1);
     assert.equal(sendAttempts, 1);
 
     event.emit('messages.upsert', { type: 'notify', messages: [status] });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 0);
+    assert.equal(readAttempts, 2);
     assert.equal(sendAttempts, 1);
   } finally {
     temp.cleanup();
