@@ -582,6 +582,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
 
       const parsedCommand = commandEngine.parse?.(message.body);
+      if (parsedCommand) {
+        try { handlers.onUsageEvent?.({ metric: 'commands_processed', increment: 1 }); } catch {}
+      }
       console.info('[WhatsApp] Authorized message reached command router:', {
         clientId: client.nexabotAuth?.clientId || null,
         isOutgoing,
@@ -877,7 +880,18 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         }
         if (event?.type && event.type !== 'notify' && event.type !== 'append') continue;
         cacheIncomingMessage(message);
-        if (event?.type === 'notify') handleBaileysMessage(message);
+        if (event?.type === 'notify') {
+          if (!message.key?.fromMe) {
+            try {
+              handlers.onUsageEvent?.({ metric: 'messages_received', increment: 1 });
+              const content = unwrapMessageContent(message.message);
+              const hasMedia = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
+                .some(type => Boolean(content?.[type]));
+              if (hasMedia) handlers.onUsageEvent?.({ metric: 'media_received', increment: 1 });
+            } catch {}
+          }
+          handleBaileysMessage(message);
+        }
       }
     });
     client.ev.on('messages.delete', event => {
@@ -895,7 +909,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     });
   } else {
     // Return the processing promise so callers and tests can await completion.
-    client.on('message', message => processMessage(message, false));
+    client.on('message', message => {
+      try {
+        handlers.onUsageEvent?.({ metric: 'messages_received', increment: 1 });
+        if (message?.hasMedia) handlers.onUsageEvent?.({ metric: 'media_received', increment: 1 });
+      } catch {}
+      return processMessage(message, false);
+    });
     client.on('message_create', message => {
       if (!message || !message.fromMe) return Promise.resolve();
       if (pendingReplyCount > 0) {
@@ -1010,7 +1030,10 @@ async function startWhatsApp(options = {}) {
         reconnectAttempts = 0;
         statusEngine.start(clientId, statusAdapter, {
           settingsFile: commandEngine.settingsFile,
-          onEvent: event => options.onAutomationEvent?.(event),
+          onEvent: event => {
+            options.onAutomationEvent?.(event);
+            try { options.onUsageEvent?.({ metric: 'automation_events', increment: 1 }); } catch {}
+          },
           onError: (error, context) => options.onAutomationError?.(error, context)
         });
       }
