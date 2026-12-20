@@ -19,4 +19,3 @@ CREATE INDEX IF NOT EXISTS nexabot_admin_events_account_id_idx
 ALTER TABLE nexabot.admin_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE nexabot.admin_events FROM anon, authenticated;
 GRANT SELECT, INSERT ON TABLE nexabot.admin_events TO service_role;
-GRANT USAGE, SELECT ON SEQUENCE nexabot.admin_events_id_seq TO service_role;
