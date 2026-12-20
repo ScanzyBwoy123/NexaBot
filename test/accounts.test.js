@@ -59,9 +59,8 @@ test('rotates an account token and invalidates the previous token', async () => 
     const rotated = await service.rotateAccountToken(registered.account.id);
     assert.equal(rotated.account.id, registered.account.id);
     assert.equal(rotated.accessToken.length, 64);
-    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken), true);
-    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken === registered.accessToken ? 'wrong-token' : ''), false);
-    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken), true);
+    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken), false);
+    assert.equal(await service.verifyAccountToken(registered.account.id, rotated.accessToken), true);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
