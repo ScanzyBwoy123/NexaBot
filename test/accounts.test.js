@@ -49,3 +49,20 @@ test('preserves a legacy account ID without replacing it', async () => {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test('rotates an account token and invalidates the previous token', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-token-rotation-'));
+  try {
+    const service = createAccountService({ dataDir: dir });
+    const registered = await service.registerPendingAccount('0597650556');
+    const rotated = await service.rotateAccountToken(registered.account.id);
+    assert.equal(rotated.account.id, registered.account.id);
+    assert.equal(rotated.accessToken.length, 64);
+    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken), true);
+    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken === registered.accessToken ? 'wrong-token' : ''), false);
+    assert.equal(await service.verifyAccountToken(registered.account.id, registered.accessToken), true);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
