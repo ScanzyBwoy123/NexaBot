@@ -383,6 +383,34 @@ function createRequestHandler(options = {}) {
           sendJson(res, 403, { success: false, error: 'You do not have access to this NexaBot account.' });
           return null;
         }
+
+        const now = Date.now();
+        const trialActive = ownedAccount.subscription_status === 'trialing' &&
+          Date.parse(ownedAccount.trial_expires_at || '') > now;
+        const subscriptionActive = ownedAccount.subscription_status === 'active' &&
+          Date.parse(ownedAccount.subscription_expires_at || '') > now;
+        if (!ownedAccount.is_lifetime_free && !trialActive && !subscriptionActive) {
+          try {
+            if (ownedAccount.subscription_status === 'trialing' || ownedAccount.subscription_status === 'active') {
+              await supabaseService.updateSubscriptionStatus(accountId, 'expired');
+            }
+          } catch (error) {
+            console.warn('[Billing] Could not update expired account status:', error.message);
+          }
+          if (options.sessionManager?.stopSession) {
+            try { await options.sessionManager.stopSession(accountId); }
+            catch (error) {
+              console.warn('[Billing] Could not stop expired account session:', error.message);
+            }
+          }
+          sendJson(res, 402, {
+            success: false,
+            code: 'TRIAL_OR_SUBSCRIPTION_EXPIRED',
+            error: 'Your free trial or subscription has expired. Renew your NexaBot plan to reconnect.'
+          });
+          return null;
+        }
+
         const localAccount = await accountService.getAccount(accountId);
         if (!localAccount) {
           sendJson(res, 404, { success: false, error: 'Local NexaBot account is not initialized.' });
@@ -558,6 +586,28 @@ function startServer(options = {}) {
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
   const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService }));
+
+  let expiryMonitor = null;
+  if (supabaseService && typeof supabaseService.listExpiredAccounts === 'function') {
+    const suspendExpiredAccounts = async () => {
+      const expiredAccounts = await supabaseService.listExpiredAccounts();
+      for (const account of expiredAccounts) {
+        await supabaseService.updateSubscriptionStatus(account.id, 'expired');
+        if (sessionManager.stopSession) await sessionManager.stopSession(account.id);
+        console.log('[Billing] Expired NexaBot account suspended:', account.id);
+      }
+    };
+    expiryMonitor = setInterval(() => {
+      suspendExpiredAccounts().catch(error => {
+        console.warn('[Billing] Expiry monitor failed:', error.message);
+      });
+    }, 60 * 1000);
+    if (typeof expiryMonitor.unref === 'function') expiryMonitor.unref();
+    suspendExpiredAccounts().catch(error => {
+      console.warn('[Billing] Initial expiry check failed:', error.message);
+    });
+    server.on('close', () => clearInterval(expiryMonitor));
+  }
 
   server.on('error', error => {
     console.error('NexaBot server error:', error.message);
