@@ -48,6 +48,10 @@ function createFakeSupabaseService() {
       }
       accounts.push(account);
       return account;
+    },
+    async updateSubscriptionStatus(accountId, status) {
+      const account = accounts.find(item => item.id === accountId);
+      if (account) account.subscription_status = status;
     }
   };
 }
@@ -125,6 +129,47 @@ test('a verified user cannot claim a phone already linked to another auth user',
     assert.equal(result.statusCode, 409);
   } finally {
     delete process.env.ENABLE_PUBLIC_REGISTRATION;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('expired trial is blocked and its WhatsApp session is stopped without deleting auth data', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-expired-trial-'));
+  try {
+    const accountId = '0b6cbd3a-3b18-4ac6-a5c5-2f96a7b0bb8f';
+    const accountService = createAccountService({ dataDir: dir });
+    await accountService.seedLegacyAccount('0241234567', accountId);
+    const supabaseService = createFakeSupabaseService();
+    supabaseService.accounts.push({
+      id: accountId,
+      phone_e164: '233241234567',
+      auth_user_id: 'auth-user-1',
+      is_lifetime_free: false,
+      subscription_status: 'trialing',
+      trial_expires_at: '2026-12-19T00:00:00.000Z'
+    });
+    let stoppedAccountId = null;
+    const handler = createRequestHandler({
+      accountService,
+      supabaseService,
+      sessionManager: {
+        getSession: () => ({ status: 'connected' }),
+        async stopSession(id) { stoppedAccountId = id; }
+      }
+    });
+    const result = await request(
+      handler,
+      'GET',
+      '/session/status?accountId=' + accountId,
+      {},
+      { authorization: 'Bearer valid-user-token' }
+    );
+    assert.equal(result.statusCode, 402);
+    assert.equal(result.body.code, 'TRIAL_OR_SUBSCRIPTION_EXPIRED');
+    assert.equal(stoppedAccountId, accountId);
+    assert.equal(supabaseService.accounts[0].subscription_status, 'expired');
+    assert.equal((await accountService.getAccount(accountId)).phoneNumber, '233241234567');
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
