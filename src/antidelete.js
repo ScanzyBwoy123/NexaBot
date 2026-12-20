@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULT_ANTIDELETE_SETTINGS = Object.freeze({ enabled: false });
+const DEFAULT_ANTIDELETE_SETTINGS = Object.freeze({ enabled: true });
 
 function readAntideleteSettings(settingsFile) {
   if (!settingsFile) return { ...DEFAULT_ANTIDELETE_SETTINGS };
