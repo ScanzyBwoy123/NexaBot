@@ -242,6 +242,82 @@ function createRequestHandler(options = {}) {
         return;
       }
 
+      if (req.method === 'GET' && (route === '/admin/overview' || route === '/admin/events')) {
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        const allowedEmails = (process.env.NEXABOT_ADMIN_EMAILS || '')
+          .split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+        if (!allowedEmails.length || !allowedEmails.includes(String(user.email || '').toLowerCase())) {
+          sendJson(res, 403, { success: false, error: 'Developer access is restricted.' });
+          return;
+        }
+        if (!supabaseService || typeof supabaseService.listAccounts !== 'function') {
+          sendJson(res, 503, { success: false, error: 'Developer monitoring is not configured.' });
+          return;
+        }
+        if (route === '/admin/events') {
+          const events = await supabaseService.listAdminEvents(100);
+          sendJson(res, 200, { success: true, events });
+          return;
+        }
+        const [accounts, events] = await Promise.all([
+          supabaseService.listAccounts(),
+          typeof supabaseService.listAdminEvents === 'function' ? supabaseService.listAdminEvents(100) : []
+        ]);
+        const sessions = options.sessionManager?.getAllSessions?.() || [];
+        const sessionsByAccount = new Map(sessions.map(session => [session.accountId, session]));
+        const now = Date.now();
+        const customers = accounts.map(account => {
+          const session = sessionsByAccount.get(account.id) || null;
+          const trialExpiry = Date.parse(account.trial_expires_at || '');
+          const paidExpiry = Date.parse(account.subscription_expires_at || '');
+          const subscriptionExpired = !account.is_lifetime_free && (
+            (account.subscription_status === 'trialing' && Number.isFinite(trialExpiry) && trialExpiry <= now) ||
+            (account.subscription_status === 'active' && Number.isFinite(paidExpiry) && paidExpiry <= now)
+          );
+          return {
+            id: account.id,
+            phoneNumber: account.phone_e164,
+            email: account.customer_email || null,
+            accountStatus: account.account_status,
+            subscriptionStatus: subscriptionExpired ? 'expired_pending_monitor' : account.subscription_status,
+            isLifetimeFree: Boolean(account.is_lifetime_free),
+            trialStartedAt: account.trial_started_at,
+            trialExpiresAt: account.trial_expires_at,
+            subscriptionExpiresAt: account.subscription_expires_at,
+            bot: {
+              status: session?.status || 'stopped',
+              uptimeSeconds: session?.createdAt ? Math.max(0, Math.floor((now - Date.parse(session.createdAt)) / 1000)) : 0
+            }
+          };
+        });
+        const memory = process.memoryUsage();
+        const cpu = process.cpuUsage();
+        sendJson(res, 200, {
+          success: true,
+          generatedAt: new Date().toISOString(),
+          summary: {
+            customers: customers.length,
+            lifetimeFree: customers.filter(item => item.isLifetimeFree).length,
+            trials: customers.filter(item => item.subscriptionStatus === 'trialing').length,
+            activeSubscriptions: customers.filter(item => item.subscriptionStatus === 'active').length,
+            expired: customers.filter(item => item.subscriptionStatus === 'expired' || item.subscriptionStatus === 'expired_pending_monitor').length,
+            runningBots: customers.filter(item => ['connected','authenticated','waiting_for_pairing','starting'].includes(item.bot.status)).length
+          },
+          host: {
+            uptimeSeconds: Math.floor(process.uptime()),
+            memoryRssBytes: memory.rss,
+            heapUsedBytes: memory.heapUsed,
+            cpuUserMicros: cpu.user,
+            cpuSystemMicros: cpu.system,
+            scope: 'Shared NexaBot process metrics; not per-customer container attribution.'
+          },
+          customers,
+          events
+        });
+        return;
+      }
+
       if (req.method === 'POST' && route === '/admin/storage-diagnostic') {
         const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
         const authorization = req.headers.authorization || '';
@@ -338,6 +414,7 @@ function createRequestHandler(options = {}) {
           id: accountId,
           phone_e164: phoneNumber,
           auth_user_id: user.id,
+          customer_email: user.email.toLowerCase(),
           account_status: 'pairing_pending',
           trial_started_at: isLifetimeFree ? null : trialStartedAt.toISOString(),
           trial_expires_at: isLifetimeFree ? null : trialExpiresAt.toISOString(),
@@ -370,6 +447,17 @@ function createRequestHandler(options = {}) {
         }
 
         if (!created?.id) throw new Error('Supabase did not return the created NexaBot account.');
+        if (typeof supabaseService.recordAdminEvent === 'function') {
+          try {
+            await supabaseService.recordAdminEvent({
+              accountId: created.id,
+              type: 'customer_registered',
+              details: { email: user.email.toLowerCase(), phoneNumber, trialExpiresAt: accountRecord.trial_expires_at, lifetimeFree: isLifetimeFree }
+            });
+          } catch (error) {
+            console.warn('[Admin] Could not record registration event:', error.message);
+          }
+        }
         const localAccount = await accountService.seedLegacyAccount(phoneNumber, created.id);
         sendJson(res, 201, {
           success: true,
@@ -389,7 +477,18 @@ function createRequestHandler(options = {}) {
           sendJson(res, 400, { success: false, error: 'Account ID is required.' });
           return null;
         }
-        const ownedAccount = await supabaseService.getAccountForUser(accountId, user.id);
+        let ownedAccount;
+        try {
+          ownedAccount = await supabaseService.getAccountForUser(accountId, user.id);
+        } catch (error) {
+          console.warn('[Billing] Account verification unavailable; preserving the current WhatsApp session:', error.message);
+          sendJson(res, 503, {
+            success: false,
+            code: 'BILLING_VERIFICATION_PENDING',
+            error: 'We cannot verify your subscription right now. Your existing WhatsApp session has not been stopped. Please retry shortly.'
+          });
+          return null;
+        }
         if (!ownedAccount) {
           sendJson(res, 403, { success: false, error: 'You do not have access to this NexaBot account.' });
           return null;
@@ -604,6 +703,13 @@ function startServer(options = {}) {
       const expiredAccounts = await supabaseService.listExpiredAccounts();
       for (const account of expiredAccounts) {
         await supabaseService.updateSubscriptionStatus(account.id, 'expired');
+        if (typeof supabaseService.recordAdminEvent === 'function') {
+          try {
+            await supabaseService.recordAdminEvent({ accountId: account.id, type: 'subscription_expired', details: { previousStatus: account.subscription_status } });
+          } catch (error) {
+            console.warn('[Admin] Could not record expiry event:', error.message);
+          }
+        }
         if (sessionManager.stopSession) await sessionManager.stopSession(account.id);
         console.log('[Billing] Expired NexaBot account suspended:', account.id);
       }
