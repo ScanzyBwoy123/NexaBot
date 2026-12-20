@@ -321,6 +321,30 @@ function createRequestHandler(options = {}) {
         return;
       }
 
+      if (req.method === 'POST' && route === '/session/re-pair') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const account = await requireAccountAccess(body.accountId);
+        if (!account) return;
+        if (account.id !== '36af0ab3-8015-447d-9025-afd2876292e8' || account.phoneNumber !== '233597650556') {
+          sendJson(res, 403, { success: false, error: 'One-time re-pairing is restricted to the designated new test account.' });
+          return;
+        }
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const session = await options.sessionManager.restartSession({
+          accountId: account.id,
+          phoneNumber: account.phoneNumber,
+          commandEngine,
+          resetAuth: true
+        });
+        sendJson(res, 202, { success: true, session });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/session/status') {
         const account = await requireAccountAccess(url.searchParams.get('accountId'));
         if (!account) return;
