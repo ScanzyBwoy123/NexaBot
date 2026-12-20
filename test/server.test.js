@@ -19,7 +19,7 @@ test('server requires at least one developer ID', () => {
   }
 });
 
-test('server accepts a local account registration without Supabase', async () => {
+test('server disables public registration when Supabase is not configured', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-server-'));
   try {
     process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
@@ -38,8 +38,8 @@ test('server accepts a local account registration without Supabase', async () =>
     };
     await handler(req, res);
     const result = JSON.parse(body);
-    assert.equal(status, 201);
-    assert.equal(result.account.phoneNumber, '233597650556');
+    assert.equal(status, 503);
+    assert.equal(result.error, 'Authentication service is not configured.');
   } finally {
     delete process.env.ENABLE_PUBLIC_REGISTRATION;
     await fs.rm(dir, { recursive: true, force: true });
@@ -149,8 +149,23 @@ test('one-time re-pairing resets only the designated new test account', async ()
     await service.seedLegacyAccount('0554279349', oldId);
     const newAccount = await service.registerPendingAccount('0597650556');
     const oldAccount = await service.registerPendingAccount('0554279349');
+    const supabaseService = {
+      async verifyAccessToken(token) {
+        if (token === 'new-auth-token') return { id: 'new-user', email: 'new@example.com', email_confirmed_at: '2026-12-20T00:00:00Z' };
+        if (token === 'old-auth-token') return { id: 'old-user', email: 'old@example.com', email_confirmed_at: '2026-12-20T00:00:00Z' };
+        return null;
+      },
+      async getAccountForUser(accountId, authUserId) {
+        const rows = [
+          { id: newId, phone_e164: '233597650556', auth_user_id: 'new-user' },
+          { id: oldId, phone_e164: '233554279349', auth_user_id: 'old-user' }
+        ];
+        return rows.find(row => row.id === accountId && row.auth_user_id === authUserId) || null;
+      }
+    };
     const handler = createRequestHandler({
       accountService: service,
+      supabaseService,
       sessionManager: {
         async restartSession(options) {
           restartOptions = options;
@@ -177,14 +192,14 @@ test('one-time re-pairing resets only the designated new test account', async ()
       return { status, body: JSON.parse(body) };
     }
 
-    const allowed = await invoke(newId, newAccount.accessToken);
+    const allowed = await invoke(newId, 'new-auth-token');
     assert.equal(allowed.status, 202);
     assert.equal(restartOptions.accountId, newId);
     assert.equal(restartOptions.phoneNumber, '233597650556');
     assert.equal(restartOptions.resetAuth, true);
 
     restartOptions = null;
-    const denied = await invoke(oldId, oldAccount.accessToken);
+    const denied = await invoke(oldId, 'old-auth-token');
     assert.equal(denied.status, 403);
     assert.equal(restartOptions, null);
   } finally {
