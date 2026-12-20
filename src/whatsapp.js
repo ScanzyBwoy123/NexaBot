@@ -1016,17 +1016,34 @@ async function startWhatsApp(options = {}) {
     activeAuthState = socket.nexabotAuth;
     statusAdapter = createStatusClientAdapter(socket);
 
-    // Serialize credential writes so an authenticated event is never reported
-    // before the corresponding Baileys credentials have been persisted.
+    // Serialize credential writes. Pairing is confirmed only after Baileys marks
+    // the credentials registered AND the corresponding write has completed.
     let credentialSaveQueue = Promise.resolve();
+    let registeredCredentialsPersisted = false;
+
+    function reportAuthenticatedAfterPersistence() {
+      if (!registeredCredentialsPersisted) return;
+      void credentialSaveQueue.then(() => {
+        notifyAuthenticated();
+      }).catch(error => {
+        registeredCredentialsPersisted = false;
+        console.error('[WhatsApp] Authentication event withheld because credentials were not persisted:', {
+          clientId,
+          message: error?.message
+        });
+      });
+    }
+
     socket.ev.on('creds.update', credentials => {
       credentialSaveQueue = credentialSaveQueue
         .catch(() => {})
         .then(() => socket.nexabotAuth.saveCreds());
 
       if (credentials?.registered) {
+        registeredCredentialsPersisted = false;
         void credentialSaveQueue.then(() => {
-          notifyAuthenticated();
+          registeredCredentialsPersisted = true;
+          reportAuthenticatedAfterPersistence();
         }).catch(error => {
           console.error('[WhatsApp] Could not persist authenticated Baileys credentials:', {
             clientId,
@@ -1045,16 +1062,7 @@ async function startWhatsApp(options = {}) {
 
     registerWhatsAppEvents(socket, {
       ...options,
-      onAuthenticated: () => {
-        void credentialSaveQueue.then(() => {
-          notifyAuthenticated();
-        }).catch(error => {
-          console.error('[WhatsApp] Authentication event withheld because credentials were not persisted:', {
-            clientId,
-            message: error?.message
-          });
-        });
-      }
+      onAuthenticated: reportAuthenticatedAfterPersistence
     });
     registerMessageHandler(socket, commandEngine, {
       ...options,
