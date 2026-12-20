@@ -25,6 +25,9 @@ jobs:
       - name: Regenerate package lock
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 
+      - name: Run NexaBot tests with regenerated dependencies
+        run: npm test
+
       - name: Commit regenerated lockfile
         run: |
           if git diff --quiet -- package-lock.json; then
