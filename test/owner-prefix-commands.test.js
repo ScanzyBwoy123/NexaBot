@@ -27,13 +27,17 @@ test('owner commands show configured details without inventing missing details',
   });
   const owner = await invoke(configured, '.owner');
   const contact = await invoke(configured, '.ownerinfo');
-  assert.match(owner.replies[0], /Junior Dangote/);
+  assert.equal(typeof owner.replies[0], 'object');
+  assert.ok(Buffer.isBuffer(owner.replies[0].image));
+  assert.match(owner.replies[0].caption, /Junior Dangote/);
   assert.match(contact.replies[0], /owner@example\.test/);
 
   const defaultProfile = createNexaBot({ deployerId: DEPLOYER_ID });
   const defaultOwner = await invoke(defaultProfile, '.owner');
   const defaultContact = await invoke(defaultProfile, '.ownerinfo');
-  assert.match(defaultOwner.replies[0], /Junior Dangote/);
+  assert.equal(typeof defaultOwner.replies[0], 'object');
+  assert.ok(Buffer.isBuffer(defaultOwner.replies[0].image));
+  assert.match(defaultOwner.replies[0].caption, /Junior Dangote/);
   assert.match(defaultContact.replies[0], /herokujunior1@gmail\.com/);
   assert.match(defaultContact.replies[0], /\+233 55 427 9349/);
 });

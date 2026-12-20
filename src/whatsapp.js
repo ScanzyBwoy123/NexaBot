@@ -534,7 +534,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
     if (ownerJid && typeof client.sendMessage === 'function') {
       try {
-        await client.sendMessage(deployerJid, {
+        await client.sendMessage(ownerJid, {
           text: [
             '🚨 *NexaBot Abuse Alert*',
             `Sender: +${number || 'Unavailable'}`,

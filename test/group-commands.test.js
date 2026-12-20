@@ -291,7 +291,9 @@ test('.owner and .ownerinfo publish Junior Dangote contact details', async () =>
   let contactReply;
   await engine.handle({ text: '.owner', senderId: '233240000001', reply: async message => { ownerReply = message; } });
   await engine.handle({ text: '.ownerinfo', senderId: '233240000001', reply: async message => { contactReply = message; } });
-  assert.match(ownerReply, /Junior Dangote/);
+  assert.equal(typeof ownerReply, 'object');
+  assert.ok(Buffer.isBuffer(ownerReply.image));
+  assert.match(ownerReply.caption, /Junior Dangote/);
   assert.match(contactReply, /herokujunior1@gmail\.com/);
   assert.match(contactReply, /\+233 55 427 9349/);
 });
