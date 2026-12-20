@@ -136,3 +136,58 @@ test('protected recovery rotates only the designated new test account token', as
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test('one-time re-pairing resets only the designated new test account', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-repair-'));
+  const service = createAccountService({ dataDir: dir });
+  const newId = '36af0ab3-8015-447d-9025-afd2876292e8';
+  const oldId = 'f7d2c2cb-ea19-42de-a2ed-1de467a65624';
+  let restartOptions = null;
+  try {
+    await service.seedLegacyAccount('0597650556', newId);
+    await service.seedLegacyAccount('0554279349', oldId);
+    const newAccount = await service.registerPendingAccount('0597650556');
+    const oldAccount = await service.registerPendingAccount('0554279349');
+    const handler = createRequestHandler({
+      accountService: service,
+      sessionManager: {
+        async restartSession(options) {
+          restartOptions = options;
+          return { accountId: options.accountId, status: 'waiting_for_pairing' };
+        }
+      },
+      createCommandEngine: () => ({ handle: async () => {} })
+    });
+
+    async function invoke(accountId, accessToken) {
+      const req = Readable.from([JSON.stringify({ accountId })]);
+      req.method = 'POST';
+      req.url = '/session/re-pair';
+      req.headers = { authorization: 'Bearer ' + accessToken };
+      let status;
+      let body;
+      const res = {
+        headersSent: false,
+        setHeader() {},
+        writeHead(code) { status = code; this.headersSent = true; },
+        end(value) { body = value; }
+      };
+      await handler(req, res);
+      return { status, body: JSON.parse(body) };
+    }
+
+    const allowed = await invoke(newId, newAccount.accessToken);
+    assert.equal(allowed.status, 202);
+    assert.equal(restartOptions.accountId, newId);
+    assert.equal(restartOptions.phoneNumber, '233597650556');
+    assert.equal(restartOptions.resetAuth, true);
+
+    restartOptions = null;
+    const denied = await invoke(oldId, oldAccount.accessToken);
+    assert.equal(denied.status, 403);
+    assert.equal(restartOptions, null);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
