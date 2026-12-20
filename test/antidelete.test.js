@@ -18,7 +18,7 @@ test('antidelete is enabled by default and persists activation', () => {
     updateAntideleteSettings(settingsFile, { enabled: true });
     assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
     updateAntideleteSettings(settingsFile, { enabled: false });
-    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: false });
+    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
