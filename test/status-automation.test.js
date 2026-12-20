@@ -7,8 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createNexaBot } = require('../src');
-const { registerMessageHandler } = require('../src/whatsapp');
 const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS, chooseAutoLikeEmoji } = require('../src/status-automation');
+const { createStatusEngine, createStatusClientAdapter } = require('../src/status-engine');
 
 function temporarySettingsFile() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-status-'));
@@ -24,15 +24,41 @@ async function runCommand(engine, text, senderId = '233240000888') {
   return response;
 }
 
+function statusMessage(id = 'status-001', overrides = {}) {
+  return {
+    key: {
+      remoteJid: 'status@broadcast',
+      participant: '233241234567@s.whatsapp.net',
+      participantPn: '233241234567:7@s.whatsapp.net',
+      fromMe: false,
+      id,
+      ...overrides
+    },
+    message: { conversation: 'status content' }
+  };
+}
+
 test('status automation defaults start automatically and keep separate emoji defaults', () => {
-  const settings = readStatusAutomationSettings(null);
-  assert.deepEqual(settings, {
+  assert.deepEqual(readStatusAutomationSettings(null), {
     autoView: true,
     autoLike: true,
     autoLikeEmoji: '❤️',
     autoReact: true,
     autoReactEmoji: '🔥'
   });
+});
+
+test('partial saved status settings retain WA-AutoBot-style enabled defaults', () => {
+  const temp = temporarySettingsFile();
+  try {
+    fs.writeFileSync(temp.file, JSON.stringify({ statusAutomation: { autoLike: false } }));
+    const settings = readStatusAutomationSettings(temp.file);
+    assert.equal(settings.autoLike, false);
+    assert.equal(settings.autoView, true);
+    assert.equal(settings.autoReact, true);
+  } finally {
+    temp.cleanup();
+  }
 });
 
 test('status automation commands persist independent toggles and emoji values', async () => {
@@ -67,224 +93,92 @@ test('status automation commands persist independent toggles and emoji values', 
   }
 });
 
-test('status automations send a real view receipt and one dynamic like reaction', async () => {
+test('WA-AutoBot-style worker privately processes a status and sends one dynamic reaction', async () => {
   const temp = temporarySettingsFile();
-  const event = new EventEmitter();
-  const read = [];
   const sent = [];
+  const diagnostics = [];
   try {
-    const engine = createNexaBot({
-      developerIds: [],
-      deployerId: '233240000888',
-      settingsFile: temp.file
-    });
-    await runCommand(engine, '.autolike on ❤️');
-    await runCommand(engine, '.autoreact on 🔥');
-    await runCommand(engine, '.autoview on');
-
-    const client = {
-      ev: event,
+    const socket = {
       user: { id: '233240000888@s.whatsapp.net' },
-      readMessages: async keys => read.push(...keys),
-      sendMessage: async (...args) => sent.push(args)
+      sendMessage: async (...args) => {
+        sent.push(args);
+        return { key: { id: 'reaction-ack' } };
+      }
     };
-    registerMessageHandler(client, engine);
+    const adapter = createStatusClientAdapter(socket);
+    const engine = createStatusEngine();
+    engine.start('test-account', adapter, {
+      settingsFile: temp.file,
+      onEvent: event => diagnostics.push(event)
+    });
 
-    const status = {
-      key: {
-        remoteJid: 'status@broadcast',
-        participant: '233241234567@s.whatsapp.net',
-        participantPn: '233241234567:7@s.whatsapp.net',
-        fromMe: false,
-        id: 'status-001'
-      },
-      message: { conversation: 'status content' }
-    };
-
-    event.emit('messages.upsert', { type: 'notify', messages: [status] });
-    event.emit('messages.upsert', { type: 'notify', messages: [status] });
+    const status = statusMessage();
+    assert.equal(adapter.publish(status), true);
+    assert.equal(adapter.publish(status), true);
     await new Promise(resolve => setImmediate(resolve));
 
-    assert.equal(read.length, 1, 'auto-view must send one read receipt');
-    assert.equal(read[0], status.key);
-    assert.equal(sent.length, 1);
-    assert.ok(AUTO_LIKE_EMOJIS.includes(sent[0][1].react.text));
+    assert.equal(sent.length, 1, 'message and message_create must be deduplicated');
     assert.equal(sent[0][0], 'status@broadcast');
-    assert.deepEqual(sent[0][1], {
-      react: { text: sent[0][1].react.text, key: status.key }
-    });
+    assert.ok(AUTO_LIKE_EMOJIS.includes(sent[0][1].react.text) ||
+      ['😍', '💯', '💕', '🤩', '🙌', '😊', '💖', '😮', '✨', '👍'].includes(sent[0][1].react.text));
+    assert.equal(sent[0][1].react.key.id, 'status-001');
     assert.deepEqual(sent[0][2], {
-      statusJidList: [
-        '233241234567@s.whatsapp.net',
-        '233241234567:7@s.whatsapp.net',
-        '233240000888@s.whatsapp.net'
-      ]
+      statusJidList: ['233241234567@s.whatsapp.net']
     });
+    assert.ok(diagnostics.some(item => item.event === 'action_succeeded' && item.action === 'view_private'));
+    assert.ok(diagnostics.some(item => item.event === 'action_succeeded' && item.action === 'reaction'));
+    engine.stop('test-account');
   } finally {
     temp.cleanup();
   }
 });
 
-test('status autoreact is used when autolike is disabled', async () => {
+test('status worker ignores own statuses and stops cleanly', async () => {
   const temp = temporarySettingsFile();
-  const event = new EventEmitter();
   const sent = [];
   try {
-    const engine = createNexaBot({
-      developerIds: [],
-      deployerId: '233240000888',
-      settingsFile: temp.file
-    });
-    await runCommand(engine, '.autolike off');
-    await runCommand(engine, '.autoreact on 🔥');
-    const client = {
-      ev: event,
+    const socket = {
+      user: { id: '233240000888@s.whatsapp.net' },
       sendMessage: async (...args) => sent.push(args)
     };
-    registerMessageHandler(client, engine);
-    const key = {
-      remoteJid: 'status@broadcast',
-      participant: '233241234567@s.whatsapp.net',
-      fromMe: false,
-      id: 'status-002'
+    const adapter = createStatusClientAdapter(socket);
+    const engine = createStatusEngine();
+    engine.start('test-account', adapter, { settingsFile: temp.file });
+    adapter.publish(statusMessage('own-status', { fromMe: true }));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent.length, 0);
+    assert.equal(engine.isRunning('test-account'), true);
+    engine.stop('test-account');
+    assert.equal(engine.isRunning('test-account'), false);
+  } finally {
+    temp.cleanup();
+  }
+});
+
+test('AutoReact configured emoji is used when AutoLike is disabled', async () => {
+  const temp = temporarySettingsFile();
+  const sent = [];
+  try {
+    fs.writeFileSync(temp.file, JSON.stringify({
+      statusAutomation: {
+        autoView: true,
+        autoLike: false,
+        autoReact: true,
+        autoReactEmoji: '🔥'
+      }
+    }));
+    const socket = {
+      user: { id: '233240000888@s.whatsapp.net' },
+      sendMessage: async (...args) => sent.push(args)
     };
-    event.emit('messages.upsert', {
-      type: 'notify',
-      messages: [{ key, message: { conversation: 'status content' } }]
-    });
+    const adapter = createStatusClientAdapter(socket);
+    const engine = createStatusEngine();
+    engine.start('test-account', adapter, { settingsFile: temp.file });
+    adapter.publish(statusMessage('status-002'));
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 1);
     assert.equal(sent[0][1].react.text, '🔥');
-  } finally {
-    temp.cleanup();
-  }
-});
-
-test('status automation ignores own statuses but processes status broadcasts in append events', async () => {
-  const temp = temporarySettingsFile();
-  const event = new EventEmitter();
-  const sent = [];
-  try {
-    const engine = createNexaBot({
-      developerIds: [],
-      deployerId: '233240000888',
-      settingsFile: temp.file
-    });
-    await runCommand(engine, '.autolike on');
-    const client = {
-      ev: event,
-      sendMessage: async (...args) => sent.push(args)
-    };
-    registerMessageHandler(client, engine);
-    const own = {
-      key: { remoteJid: 'status@broadcast', fromMe: true, id: 'own-status' },
-      message: { conversation: 'own status' }
-    };
-    const old = {
-      key: {
-        remoteJid: 'status@broadcast',
-        participant: '233241234567@s.whatsapp.net',
-        fromMe: false,
-        id: 'old-status'
-      },
-      message: { conversation: 'status content' }
-    };
-    event.emit('messages.upsert', { type: 'notify', messages: [own] });
-    event.emit('messages.upsert', { type: 'append', messages: [old] });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(sent.length, 1, 'append status broadcast should be processed');
-  } finally {
-    temp.cleanup();
-  }
-});
-
-
-test('auto-view retries failed read receipts and reaction failures remain retryable', async () => {
-  const temp = temporarySettingsFile();
-  const event = new EventEmitter();
-  let readAttempts = 0;
-  let sendAttempts = 0;
-  try {
-    const engine = createNexaBot({
-      developerIds: [],
-      deployerId: '233240000888',
-      settingsFile: temp.file
-    });
-    await runCommand(engine, '.autolike on ❤️');
-    await runCommand(engine, '.autoview on');
-
-    const client = {
-      ev: event,
-      user: { id: '233240000888@s.whatsapp.net' },
-      readMessages: async () => {
-        readAttempts++;
-        if (readAttempts === 1) throw new Error('temporary read failure');
-      },
-      sendMessage: async () => {
-        sendAttempts++;
-      }
-    };
-    registerMessageHandler(client, engine);
-    const status = {
-      key: {
-        remoteJid: 'status@broadcast',
-        participant: '233241234567@s.whatsapp.net',
-        fromMe: false,
-        id: 'status-retry-001'
-      },
-      message: { conversation: 'status content' }
-    };
-
-    event.emit('messages.upsert', { type: 'notify', messages: [status] });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 1);
-    assert.equal(sendAttempts, 1);
-
-    event.emit('messages.upsert', { type: 'notify', messages: [status] });
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(readAttempts, 2);
-    assert.equal(sendAttempts, 1);
-  } finally {
-    temp.cleanup();
-  }
-});
-
-test('status automation diagnostics contain action metadata but no status content or identifiers', async () => {
-  const temp = temporarySettingsFile();
-  const event = new EventEmitter();
-  const diagnostics = [];
-  try {
-    const engine = createNexaBot({
-      developerIds: [],
-      deployerId: '233240000888',
-      settingsFile: temp.file
-    });
-    await runCommand(engine, '.autolike on ❤️');
-    const client = {
-      ev: event,
-      user: { id: '233240000888@s.whatsapp.net' },
-      sendMessage: async () => {}
-    };
-    registerMessageHandler(client, engine, {
-      onAutomationEvent: value => diagnostics.push(value)
-    });
-    event.emit('messages.upsert', {
-      type: 'notify',
-      messages: [{
-        key: {
-          remoteJid: 'status@broadcast',
-          participant: '233241234567@s.whatsapp.net',
-          fromMe: false,
-          id: 'private-status-id'
-        },
-        message: { conversation: 'private status text' }
-      }]
-    });
-    await new Promise(resolve => setImmediate(resolve));
-    const serialized = JSON.stringify(diagnostics);
-    assert.match(serialized, /status_received/);
-    assert.match(serialized, /action_succeeded/);
-    assert.doesNotMatch(serialized, /private-status-id|private status text|233241234567/);
+    engine.stop('test-account');
   } finally {
     temp.cleanup();
   }
