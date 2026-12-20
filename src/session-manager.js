@@ -41,7 +41,8 @@ function createSessionManager(options = {}) {
   startPromise: null,
   status: 'starting',
     createdAt: new Date().toISOString(),
-  stopping: false
+  stopping: false,
+  pairingQr: null
 };
 
     sessions.set(accountId, session);
@@ -53,8 +54,9 @@ function createSessionManager(options = {}) {
         authDir: path.join(authRootDir, accountId),
         resetAuth: options.resetAuth === true,
 
-        onQR: () => {
+        onQR: qr => {
           if (!session.stopping) {
+            session.pairingQr = qr;
             session.status = 'waiting_for_pairing';
           }
         },
@@ -67,12 +69,14 @@ function createSessionManager(options = {}) {
 
         onAuthenticated: () => {
           if (!session.stopping) {
+            session.pairingQr = null;
             session.status = 'authenticated';
           }
         },
 
         onReady: () => {
           if (!session.stopping) {
+            session.pairingQr = null;
             session.status = 'connected';
           }
         },
@@ -134,6 +138,7 @@ function createSessionManager(options = {}) {
           ? session.client.pairingReady
           : Boolean(session.client)
       ),
+      pairingQr: session.pairingQr,
       createdAt: session.createdAt
     };
   }
