@@ -130,7 +130,7 @@ function createCommands(options = {}) {
           }
           try {
             const updated = updateAntideleteSettings(options.settingsFile, { enabled: requested === 'on' });
-            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\nDeleted-message alerts will be sent privately to the configured Owner.` };
+            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\nDeleted-message alerts will be sent privately to this bot account's configured deployer.` };
           } catch (error) {
             return { message: error.message || 'Could not save antidelete settings.' };
           }
