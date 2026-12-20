@@ -8,11 +8,11 @@ const { Readable } = require('node:stream');
 const { createAccountService } = require('../src/accounts');
 const { createRequestHandler } = require('../src/server');
 
-async function request(handler, method, url, body = {}) {
+async function request(handler, method, url, body = {}, headers = {}) {
   const req = Readable.from([JSON.stringify(body)]);
   req.method = method;
   req.url = url;
-  req.headers = {};
+  req.headers = headers;
   let statusCode;
   let responseBody;
   const res = {
@@ -36,9 +36,14 @@ test('local registration is idempotent and session status is account-scoped', as
     assert.equal(created.statusCode, 201);
     assert.equal(duplicate.statusCode, 200);
     assert.equal(created.body.account.id, duplicate.body.account.id);
-    const status = await request(handler, 'GET', '/session/status?accountId=' + created.body.account.id);
+    const accountId = created.body.account.id;
+    const denied = await request(handler, 'GET', '/session/status?accountId=' + accountId);
+    assert.equal(denied.statusCode, 401);
+    const status = await request(handler, 'GET', '/session/status?accountId=' + accountId, {}, { authorization: 'Bearer ' + created.body.accessToken });
     assert.equal(status.statusCode, 200);
     assert.equal(status.body.phoneNumber, '233554279349');
+    const listing = await request(handler, 'GET', '/accounts');
+    assert.equal(listing.statusCode, 403);
   } finally {
     delete process.env.ENABLE_PUBLIC_REGISTRATION;
     await fs.rm(dir, { recursive: true, force: true });
