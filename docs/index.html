@@ -58,56 +58,23 @@
   <footer>One simple pairing page · NexaBot</footer>
 </main>
 <script>
-  const SUPABASE_URL = 'https://dchmgbhywyvprnhcjuma.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_Z7IAXc3Mcot4omAC6Al5EQ_7FR2vk99';
   const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
-  let supabaseClient = null;
-
-  async function getSupabaseClient() {
-    if (window.supabase?.createClient) {
-      return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-    }
-    await new Promise((resolve, reject) => {
-      const script = document.createElement('script');
-      script.src = 'https://unpkg.com/@supabase/supabase-js@2';
-      script.onload = resolve;
-      script.onerror = () => reject(new Error('The secure sign-in library could not load. Check your internet connection or try again.'));
-      document.head.appendChild(script);
-    });
-    if (!window.supabase?.createClient) throw new Error('Secure sign-in could not start. Please refresh and try again.');
-    return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  }
   const phoneInput = document.getElementById('phone');
   const generateButton = document.getElementById('generate');
   const statusBox = document.getElementById('status');
   const codeWrap = document.getElementById('codeWrap');
   const codeBox = document.getElementById('code');
   const copyButton = document.getElementById('copy');
-  let token = '';
 
   function status(message) {
     statusBox.textContent = message;
     statusBox.style.display = 'block';
   }
 
-  async function authenticate() {
-    if (!supabaseClient) supabaseClient = await getSupabaseClient();
-    const current = await supabaseClient.auth.getSession();
-    if (current.error) throw current.error;
-    let session = current.data.session;
-    if (!session) {
-      const result = await supabaseClient.auth.signInAnonymously();
-      if (result.error) throw new Error('Pairing is temporarily unavailable. Please try again later.');
-      session = result.data.session;
-    }
-    token = session?.access_token || '';
-    if (!token) throw new Error('Could not start a secure pairing session.');
-  }
-
   async function request(path, method = 'POST', body = {}) {
     const response = await fetch(API + path, {
       method,
-      headers: {'Authorization':'Bearer ' + token,'Content-Type':'application/json'},
+      headers: {'Content-Type':'application/json'},
       ...(method === 'GET' ? {} : {body:JSON.stringify(body)}),
       cache:'no-store'
     });
@@ -130,8 +97,7 @@
     generateButton.textContent = 'Generating code…';
     try {
       const phoneNumber = normalizePhone(phoneInput.value.trim());
-      status('Preparing your secure connection…');
-      await authenticate();
+      status('Preparing your WhatsApp connection…');
       const registration = await request('/accounts/register','POST',{phoneNumber});
       const accountId = registration.account.id;
       await request('/session/start','POST',{accountId});
@@ -152,7 +118,7 @@
         if (['auth_failed','disconnected'].includes(session.status)) {
           throw new Error('This number’s previous WhatsApp session is logged out. A session reset with credential backup is required before a new code can be generated.');
         }
-        status('Connecting to WhatsApp securely. Keep this page open…');
+        status('Connecting to WhatsApp. Keep this page open…');
         await new Promise(resolve => setTimeout(resolve,2000));
       }
       if (!ready) throw new Error('WhatsApp is taking longer than expected. Please try again shortly.');
@@ -163,7 +129,7 @@
       generateButton.textContent = 'Generate pairing code again';
     } catch (error) {
       const message = error.message || 'Could not generate a pairing code.';
-      status(message === 'ACCOUNT_ALREADY_EXISTS' ? 'This number is already registered to another NexaBot user.' : message);
+      status(message);
       generateButton.textContent = 'Try again';
     } finally {
       generateButton.disabled = false;
