@@ -45,3 +45,56 @@ test('server accepts a local account registration without Supabase', async () =>
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('storage diagnostic requires its secret and reports only safe storage metadata', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-storage-'));
+  const oldAuth = path.join(dir, 'f7d2c2cb-ea19-42de-a2ed-1de467a65624', 'baileys');
+  const newAuth = path.join(dir, '36af0ab3-8015-447d-9025-afd2876292e8', 'baileys');
+  await fs.mkdir(oldAuth, { recursive: true });
+  await fs.mkdir(newAuth, { recursive: true });
+  await fs.writeFile(path.join(oldAuth, 'creds.json'), '{"private":"never-return-this"}');
+  const previousDir = process.env.NEXABOT_AUTH_DIR;
+  const previousSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+  process.env.NEXABOT_AUTH_DIR = dir;
+  process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET = 'test-diagnostic-secret';
+  try {
+    const handler = createRequestHandler({ accountService: createAccountService({ dataDir: dir }) });
+    async function invoke(authorization) {
+      const req = Readable.from([]);
+      req.method = 'POST';
+      req.url = '/admin/storage-diagnostic';
+      req.headers = authorization ? { authorization } : {};
+      let status;
+      let body;
+      const res = {
+        headersSent: false,
+        setHeader() {},
+        writeHead(code) { status = code; this.headersSent = true; },
+        end(value) { body = value; }
+      };
+      await handler(req, res);
+      return { status, body: JSON.parse(body) };
+    }
+
+    const denied = await invoke('');
+    assert.equal(denied.status, 401);
+    const allowed = await invoke('Bearer test-diagnostic-secret');
+    assert.equal(allowed.status, 200);
+    assert.equal(allowed.body.diagnostic.dataExists, true);
+    assert.equal(allowed.body.diagnostic.dataWritable, true);
+    assert.equal(allowed.body.diagnostic.accounts[0].hasCredentialFile, true);
+    assert.equal(allowed.body.diagnostic.accounts[0].authFileCount, 1);
+    assert.equal(allowed.body.diagnostic.accounts[1].hasCredentialFile, false);
+    assert.equal(JSON.stringify(allowed.body).includes('never-return-this'), false);
+    assert.deepEqual((await fs.readdir(dir)).sort(), [
+      '36af0ab3-8015-447d-9025-afd2876292e8',
+      'f7d2c2cb-ea19-42de-a2ed-1de467a65624'
+    ]);
+  } finally {
+    if (previousDir === undefined) delete process.env.NEXABOT_AUTH_DIR;
+    else process.env.NEXABOT_AUTH_DIR = previousDir;
+    if (previousSecret === undefined) delete process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+    else process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET = previousSecret;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
