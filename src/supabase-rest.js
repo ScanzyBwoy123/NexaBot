@@ -77,7 +77,35 @@ function createSupabaseService(options = {}) {
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
-  return { verifyAccessToken, getAccountByPhone, getAccountForUser, createAccount };
+  async function listExpiredAccounts(now = new Date()) {
+    const cutoff = now.toISOString();
+    const expiredTrials = 'and(subscription_status.eq.trialing,trial_expires_at.lte.' + cutoff + ')';
+    const expiredSubscriptions = 'and(subscription_status.eq.active,subscription_expires_at.lte.' + cutoff + ')';
+    const query = new URLSearchParams({
+      select: 'id,subscription_status',
+      is_lifetime_free: 'eq.false',
+      or: '(' + expiredTrials + ',' + expiredSubscriptions + ')'
+    });
+    const rows = await request('/rest/v1/accounts?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function updateSubscriptionStatus(accountId, status) {
+    await request('/rest/v1/accounts?id=eq.' + encodeURIComponent(accountId), {
+      method: 'PATCH',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ subscription_status: status })
+    });
+  }
+
+  return {
+    verifyAccessToken,
+    getAccountByPhone,
+    getAccountForUser,
+    createAccount,
+    listExpiredAccounts,
+    updateSubscriptionStatus
+  };
 }
 
 module.exports = { createSupabaseService };
