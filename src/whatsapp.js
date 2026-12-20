@@ -901,6 +901,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     });
     client.ev.on('messages.update', updates => {
       for (const update of updates || []) {
+        const protocolKey = revokeKeyFromProtocol({ message: update?.update?.message });
+        if (protocolKey) {
+          void forwardRevokedMessage(protocolKey, 'messages.update protocolMessage').catch(error => {
+            handlers.onAntideleteError?.(error, update);
+          });
+          continue;
+        }
         if (!isRevokeStub(update)) continue;
         void forwardRevokedMessage(update.key, 'messages.update REVOKE').catch(error => {
           handlers.onAntideleteError?.(error, update);
