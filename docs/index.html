@@ -22,8 +22,13 @@
     input:focus{border-color:var(--green);box-shadow:0 0 0 3px #20d6a022}
     button{width:100%;min-height:52px;border:0;border-radius:13px;margin-top:14px;background:var(--green);color:#04251a;font-size:15px;font-weight:800;cursor:pointer}
     button:disabled{opacity:.55;cursor:wait}
-    .code-wrap{display:none;margin-top:20px;padding:18px 14px;border:1px dashed #3d8c70;border-radius:15px;background:#09241c;text-align:center}
+    .method-switch{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 19px}
+    .method-switch button{margin:0;min-height:45px;background:#173d32;color:#d9f8e9;border:1px solid #376555}
+    .method-switch button.active{background:var(--green);color:#04251a;border-color:var(--green)}
+    .code-wrap,.qr-wrap{display:none;margin-top:20px;padding:18px 14px;border:1px dashed #3d8c70;border-radius:15px;background:#09241c;text-align:center}
     .code{font-size:29px;font-weight:850;letter-spacing:5px;overflow-wrap:anywhere}
+    .qr-frame{display:inline-grid;place-items:center;min-width:230px;min-height:230px;padding:12px;background:#fff;border-radius:12px}
+    #qrCode img,#qrCode canvas{display:block;max-width:100%;height:auto}
     .copy{background:#20483b;color:#effff7;border:1px solid #39745e;margin-top:13px}
     .status{display:none;margin-top:15px;padding:12px 13px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
     .steps{margin:22px 0 0;padding:17px 0 0;border-top:1px solid #24473c;color:var(--muted);font-size:13px;line-height:1.8}
@@ -42,6 +47,10 @@
   <section class="panel">
     <h2>Pair your WhatsApp</h2>
     <p class="intro">Enter your WhatsApp number with its country code. Generate a secure pairing code, copy it, and link your device.</p>
+    <div class="method-switch" role="group" aria-label="Connection method">
+      <button id="codeMethod" class="active" type="button" aria-pressed="true">Pairing code</button>
+      <button id="qrMethod" type="button" aria-pressed="false">Scan QR code</button>
+    </div>
     <label for="phone">WhatsApp number</label>
     <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+233 24 123 4567">
     <button id="generate" type="button">Generate pairing code</button>
@@ -50,13 +59,18 @@
       <div class="code" id="code"></div>
       <button class="copy" id="copy" type="button">Copy pairing code</button>
     </div>
-    <div class="steps">
+    <div class="qr-wrap" id="qrWrap">
+      <div class="qr-frame"><div id="qrCode" aria-label="WhatsApp linking QR code"></div></div>
+      <p class="intro" style="margin:14px 0 0">Open WhatsApp → Linked devices → Link a device, then scan this QR code.</p>
+    </div>
+    <div class="steps" id="pairingSteps">
       <strong>On your phone:</strong><br>
       WhatsApp → Linked devices → Link a device → Link with phone number instead → Enter the code.
     </div>
   </section>
   <footer>One simple pairing page · NexaBot</footer>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
 <script>
   const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
   const phoneInput = document.getElementById('phone');
@@ -65,6 +79,30 @@
   const codeWrap = document.getElementById('codeWrap');
   const codeBox = document.getElementById('code');
   const copyButton = document.getElementById('copy');
+  const codeMethodButton = document.getElementById('codeMethod');
+  const qrMethodButton = document.getElementById('qrMethod');
+  const qrWrap = document.getElementById('qrWrap');
+  const qrCode = document.getElementById('qrCode');
+  const pairingSteps = document.getElementById('pairingSteps');
+  let selectedMethod = 'code';
+
+  function chooseMethod(method) {
+    selectedMethod = method;
+    codeMethodButton.classList.toggle('active', method === 'code');
+    qrMethodButton.classList.toggle('active', method === 'qr');
+    codeMethodButton.setAttribute('aria-pressed', String(method === 'code'));
+    qrMethodButton.setAttribute('aria-pressed', String(method === 'qr'));
+    generateButton.textContent = method === 'code' ? 'Generate pairing code' : 'Generate QR code';
+    codeWrap.style.display = 'none';
+    qrWrap.style.display = 'none';
+    pairingSteps.innerHTML = method === 'code'
+      ? '<strong>On your phone:</strong><br>WhatsApp → Linked devices → Link a device → Link with phone number instead → Enter the code.'
+      : '<strong>On your phone:</strong><br>WhatsApp → Linked devices → Link a device → Scan the QR code shown here.';
+    statusBox.style.display = 'none';
+  }
+
+  codeMethodButton.addEventListener('click', () => chooseMethod('code'));
+  qrMethodButton.addEventListener('click', () => chooseMethod('qr'));
 
   function status(message) {
     statusBox.textContent = message;
@@ -97,8 +135,10 @@
 
   generateButton.addEventListener('click', async () => {
     codeWrap.style.display = 'none';
+    qrWrap.style.display = 'none';
+    qrCode.replaceChildren();
     generateButton.disabled = true;
-    generateButton.textContent = 'Generating code…';
+    generateButton.textContent = selectedMethod === 'code' ? 'Generating code…' : 'Preparing QR code…';
     try {
       const phoneNumber = normalizePhone(phoneInput.value.trim());
       status('Preparing your WhatsApp connection…');
@@ -111,6 +151,7 @@
       await request('/session/start','POST',{accountId});
       const deadline = Date.now() + 120000;
       let ready = false;
+      let qrPayload = null;
       while (Date.now() < deadline) {
         const result = await request('/session/status?accountId=' + encodeURIComponent(accountId),'GET');
         const session = result.session || {};
@@ -120,8 +161,11 @@
           return;
         }
         if (session.pairingReady && session.status === 'waiting_for_pairing') {
-          ready = true;
-          break;
+          if (selectedMethod === 'code' || session.pairingQr) {
+            ready = true;
+            qrPayload = session.pairingQr || null;
+            break;
+          }
         }
         if (['auth_failed','disconnected'].includes(session.status)) {
           throw new Error('This number’s previous WhatsApp session is logged out. A session reset with credential backup is required before a new code can be generated.');
@@ -130,11 +174,20 @@
         await new Promise(resolve => setTimeout(resolve,2000));
       }
       if (!ready) throw new Error('WhatsApp is taking longer than expected. Please try again shortly.');
-      const result = await request('/pairing/request','POST',{accountId});
-      codeBox.textContent = result.code;
-      codeWrap.style.display = 'block';
-      status('Your pairing code is ready. Copy it and enter it in WhatsApp Linked Devices.');
-      generateButton.textContent = 'Generate pairing code again';
+      if (selectedMethod === 'code') {
+        const result = await request('/pairing/request','POST',{accountId});
+        codeBox.textContent = result.code;
+        codeWrap.style.display = 'block';
+        status('Your pairing code is ready. Copy it and enter it in WhatsApp Linked Devices.');
+        generateButton.textContent = 'Generate pairing code again';
+      } else {
+        if (!qrPayload) throw new Error('WhatsApp has not provided a QR code yet. Please try again.');
+        if (typeof QRCode !== 'function') throw new Error('QR display library could not load. Refresh this page and try again.');
+        new QRCode(qrCode, {text:qrPayload,width:210,height:210,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+        qrWrap.style.display = 'block';
+        status('Your QR code is ready. Scan it from WhatsApp Linked Devices. Keep this page open.');
+        generateButton.textContent = 'Refresh QR code';
+      }
     } catch (error) {
       const message = error.message || 'Could not generate a pairing code.';
       status(message);
