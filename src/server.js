@@ -776,7 +776,7 @@ async function hasSavedWhatsAppCredentials(authRootDir, accountId) {
   }
 }
 
-async function restoreWhatsAppSessions({ supabaseService, accountService, sessionManager, createCommandEngine, authRootDir }) {
+async function restoreWhatsAppSessions({ supabaseService, accountService, sessionManager, createCommandEngine, authRootDir, usageRecorder }) {
   if (!supabaseService || typeof supabaseService.listAccounts !== 'function') {
     console.warn('[Session recovery] Supabase account list unavailable; automatic recovery skipped.');
     return { started: 0, skipped: 0 };
@@ -808,7 +808,8 @@ async function restoreWhatsAppSessions({ supabaseService, accountService, sessio
       await sessionManager.startSession({
         accountId: localAccount.id,
         phoneNumber: localAccount.phoneNumber,
-        commandEngine
+        commandEngine,
+        onUsageEvent: event => usageRecorder?.record(localAccount.id, event?.metric, event?.increment)
       });
       started++;
       console.info('[Session recovery] Existing WhatsApp session startup requested:', account.id);
@@ -904,7 +905,8 @@ function startServer(options = {}) {
         accountService,
         sessionManager,
         createCommandEngine,
-        authRootDir
+        authRootDir,
+        usageRecorder
       }).catch(error => {
         console.warn('[Session recovery] Startup recovery failed; existing credentials were preserved:', error.message);
       });
