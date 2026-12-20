@@ -93,7 +93,7 @@ function createSessionManager(options = {}) {
           }
         },
 
-        onUsageEvent: options.onUsageEvent,
+        ...(typeof options.onUsageEvent === 'function' ? { onUsageEvent: options.onUsageEvent } : {}),
 
         onAutomationEvent: event => {
           console.info('[WhatsApp] Status automation:', {
