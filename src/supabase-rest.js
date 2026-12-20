@@ -1,0 +1,80 @@
+'use strict';
+
+function createSupabaseService(options = {}) {
+  const baseUrl = String(options.url || process.env.SUPABASE_URL || '').replace(/\/$/, '');
+  const serviceKey = options.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+
+  if (!baseUrl || !serviceKey || typeof fetchImpl !== 'function') {
+    throw new Error('Supabase server configuration is missing.');
+  }
+
+  async function request(path, init = {}) {
+    const response = await fetchImpl(baseUrl + path, {
+      ...init,
+      headers: {
+        apikey: serviceKey,
+        Authorization: 'Bearer ' + serviceKey,
+        'Content-Type': 'application/json',
+        ...(init.headers || {})
+      }
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch {}
+    if (!response.ok) {
+      const error = new Error(data?.message || data?.msg || 'Supabase request failed.');
+      error.status = response.status;
+      error.code = data?.code || data?.error || null;
+      throw error;
+    }
+    return data;
+  }
+
+  async function verifyAccessToken(accessToken) {
+    if (typeof accessToken !== 'string' || !accessToken.trim()) return null;
+    try {
+      const user = await request('/auth/v1/user', {
+        headers: { Authorization: 'Bearer ' + accessToken }
+      });
+      if (!user?.id || !(user.email_confirmed_at || user.confirmed_at)) return null;
+      return user;
+    } catch {
+      return null;
+    }
+  }
+
+  async function getAccountByPhone(phoneNumber) {
+    const query = new URLSearchParams({
+      select: 'id,phone_e164,auth_user_id,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      phone_e164: 'eq.' + phoneNumber,
+      limit: '1'
+    });
+    const rows = await request('/rest/v1/accounts?' + query.toString());
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  async function getAccountForUser(accountId, authUserId) {
+    const query = new URLSearchParams({
+      select: 'id,phone_e164,auth_user_id,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      id: 'eq.' + accountId,
+      auth_user_id: 'eq.' + authUserId,
+      limit: '1'
+    });
+    const rows = await request('/rest/v1/accounts?' + query.toString());
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  async function createAccount(account) {
+    const rows = await request('/rest/v1/accounts', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(account)
+    });
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  return { verifyAccessToken, getAccountByPhone, getAccountForUser, createAccount };
+}
+
+module.exports = { createSupabaseService };
