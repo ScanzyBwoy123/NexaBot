@@ -60,7 +60,7 @@ test('registration requires a verified Supabase user', async () => {
       accountService: createAccountService({ dataDir: dir }),
       supabaseService: createFakeSupabaseService()
     });
-    const denied = await request(handler, 'POST', '/accounts/register', { phoneNumber: '0554279349' });
+    const denied = await request(handler, 'POST', '/accounts/register', { phoneNumber: '0241234567' });
     assert.equal(denied.statusCode, 401);
   } finally {
     delete process.env.ENABLE_PUBLIC_REGISTRATION;
@@ -76,8 +76,8 @@ test('verified registration creates a 72-hour trial and does not restart it', as
     const supabaseService = createFakeSupabaseService();
     const handler = createRequestHandler({ accountService, supabaseService, sessionManager: { getSession: () => null } });
     const headers = { authorization: 'Bearer valid-user-token' };
-    const created = await request(handler, 'POST', '/accounts/register', { phoneNumber: '0554279349' }, headers);
-    const duplicate = await request(handler, 'POST', '/accounts/register', { phoneNumber: '+233554279349' }, headers);
+    const created = await request(handler, 'POST', '/accounts/register', { phoneNumber: '0241234567' }, headers);
+    const duplicate = await request(handler, 'POST', '/accounts/register', { phoneNumber: '+233241234567' }, headers);
     assert.equal(created.statusCode, 201);
     assert.equal(duplicate.statusCode, 200);
     assert.equal(created.body.account.id, duplicate.body.account.id);
@@ -90,7 +90,7 @@ test('verified registration creates a 72-hour trial and does not restart it', as
     assert.equal(denied.statusCode, 401);
     const status = await request(handler, 'GET', '/session/status?accountId=' + accountId, {}, headers);
     assert.equal(status.statusCode, 200);
-    assert.equal(status.body.phoneNumber, '233554279349');
+    assert.equal(status.body.phoneNumber, '233241234567');
     const listing = await request(handler, 'GET', '/accounts');
     assert.equal(listing.statusCode, 403);
   } finally {
