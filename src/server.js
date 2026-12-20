@@ -3,6 +3,7 @@
 const path = require('node:path');
 const http = require('node:http');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { createNexaBot } = require('./index');
 const { createAccountService } = require('./accounts');
 const { startWhatsApp, requestPairingCode } = require('./whatsapp');
@@ -22,6 +23,105 @@ async function verifyPersistentStorage() {
     await fs.promises.writeFile(markerPath, markerContent, { flag: 'wx' });
     return 'created';
   }
+}
+
+
+async function inspectStorageReadOnly() {
+  const storageDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
+  let dataExists = false;
+  let dataWritable = false;
+
+  try {
+    const rootStats = await fs.promises.lstat(storageDir);
+    dataExists = rootStats.isDirectory() && !rootStats.isSymbolicLink();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  if (dataExists) {
+    const probePath = path.join(storageDir, '.byteharbor-write-test-' + crypto.randomUUID());
+    let handle;
+    try {
+      handle = await fs.promises.open(probePath, 'wx', 0o600);
+      await handle.close();
+      handle = null;
+      dataWritable = true;
+    } catch {
+      dataWritable = false;
+    } finally {
+      if (handle) {
+        try { await handle.close(); } catch {}
+      }
+      try { await fs.promises.unlink(probePath); } catch {}
+    }
+  }
+
+  async function countRegularFiles(directory) {
+    let count = 0;
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const target = path.join(directory, entry.name);
+      if (entry.isFile()) count += 1;
+      else if (entry.isDirectory()) count += await countRegularFiles(target);
+    }
+    return count;
+  }
+
+  const accountIds = [
+    ['old', 'f7d2c2cb-ea19-42de-a2ed-1de467a65624'],
+    ['new', '36af0ab3-8015-447d-9025-afd2876292e8']
+  ];
+  const accounts = await Promise.all(accountIds.map(async ([label, accountId]) => {
+    const accountDir = path.join(storageDir, accountId);
+    const authDir = path.join(accountDir, 'baileys');
+    let accountDirectoryExists = false;
+    let baileysDirectoryExists = false;
+    let hasCredentialFile = false;
+    let authFileCount = 0;
+
+    try {
+      const stats = await fs.promises.lstat(accountDir);
+      accountDirectoryExists = stats.isDirectory() && !stats.isSymbolicLink();
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+
+    if (accountDirectoryExists) {
+      try {
+        const stats = await fs.promises.lstat(authDir);
+        baileysDirectoryExists = stats.isDirectory() && !stats.isSymbolicLink();
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+
+    if (baileysDirectoryExists) {
+      authFileCount = await countRegularFiles(authDir);
+      try {
+        const stats = await fs.promises.lstat(path.join(authDir, 'creds.json'));
+        hasCredentialFile = stats.isFile() && !stats.isSymbolicLink();
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    }
+
+    return {
+      label,
+      accountDirectoryExists,
+      baileysDirectoryExists,
+      hasCredentialFile,
+      authFileCount
+    };
+  }));
+
+  return { dataExists, dataWritable, accounts };
+}
+
+function matchesStorageDiagnosticSecret(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
+  const actualBytes = Buffer.from(provided, 'utf8');
+  const expectedBytes = Buffer.from(expected, 'utf8');
+  return actualBytes.length === expectedBytes.length && crypto.timingSafeEqual(actualBytes, expectedBytes);
 }
 
 function validateConfiguration(options = {}) {
@@ -85,6 +185,23 @@ function createRequestHandler(options = {}) {
 
       if (req.method === 'GET' && route === '/health') {
         sendJson(res, 200, { success: true, status: 'healthy', service: 'NexaBot' });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/admin/storage-diagnostic') {
+        const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!expectedSecret) {
+          sendJson(res, 503, { success: false, error: 'Storage diagnostic is not configured.' });
+          return;
+        }
+        if (!match || !matchesStorageDiagnosticSecret(match[1], expectedSecret)) {
+          sendJson(res, 401, { success: false, error: 'Unauthorized.' });
+          return;
+        }
+        const result = await inspectStorageReadOnly();
+        sendJson(res, 200, { success: true, diagnostic: result });
         return;
       }
 
