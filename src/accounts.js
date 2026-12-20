@@ -4,6 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
+function hashToken(token) { return crypto.createHash('sha256').update(token).digest(); }
+function safeTokenMatch(token, storedHash) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/i.test(token) || typeof storedHash !== 'string') return false;
+  const actual = hashToken(token);
+  let expected;
+  try { expected = Buffer.from(storedHash, 'hex'); } catch { return false; }
+  return expected.length === actual.length && crypto.timingSafeEqual(actual, expected);
+}
+
 function normalizePhoneNumber(value) {
   if (typeof value !== 'string') throw new Error('Invalid international phone number.');
   let digits = value.trim().replace(/[^0-9]/g, '');
@@ -44,18 +53,32 @@ function createAccountService(options = {}) {
     const phoneNumber = normalizePhoneNumber(phoneInput);
     return withLock(async () => {
       const accounts = await readAccounts();
-      const existing = accounts.find(item => item.phoneNumber === phoneNumber);
-      if (existing) return { success: true, existing: true, account: existing };
-      const account = { id: crypto.randomUUID(), phoneNumber, status: 'pairing_pending', createdAt: new Date().toISOString() };
-      accounts.push(account);
-      await writeAccounts(accounts);
-      return { success: true, existing: false, account };
+      let account = accounts.find(item => item.phoneNumber === phoneNumber);
+      let existing = Boolean(account);
+      let accessToken = null;
+      if (!account) {
+        account = { id: crypto.randomUUID(), phoneNumber, status: 'pairing_pending', createdAt: new Date().toISOString() };
+        accounts.push(account);
+      }
+      if (!account.tokenHash) {
+        accessToken = crypto.randomBytes(32).toString('hex');
+        account.tokenHash = hashToken(accessToken).toString('hex');
+        account.tokenIssuedAt = new Date().toISOString();
+        await writeAccounts(accounts);
+      }
+      const publicAccount = { id: account.id, phoneNumber: account.phoneNumber, status: account.status };
+      return { success: true, existing, account: publicAccount, accessToken, requiresRecovery: existing && !accessToken };
     });
   }
 
   async function getAccount(accountId) {
     if (typeof accountId !== 'string' || !accountId.trim()) return null;
     return (await readAccounts()).find(item => item.id === accountId) || null;
+  }
+
+  async function verifyAccountToken(accountId, token) {
+    const account = await getAccount(accountId);
+    return Boolean(account && safeTokenMatch(token, account.tokenHash));
   }
 
   async function getAccountForPhone(phoneInput) {
@@ -89,7 +112,7 @@ function createAccountService(options = {}) {
     });
   }
 
-  return { registerPendingAccount, getAccount, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
+  return { registerPendingAccount, getAccount, verifyAccountToken, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
 }
 
 module.exports = { normalizePhoneNumber, createAccountService };
