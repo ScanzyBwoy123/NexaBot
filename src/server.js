@@ -114,7 +114,44 @@ async function inspectStorageReadOnly() {
     };
   }));
 
-  return { dataExists, dataWritable, accounts };
+  let registryFileExists = false;
+  let registryReadable = false;
+  let registryAccounts = [];
+
+  if (dataExists) {
+    const registryPath = path.join(storageDir, 'accounts.json');
+    try {
+      const registryStats = await fs.promises.lstat(registryPath);
+      registryFileExists = registryStats.isFile() && !registryStats.isSymbolicLink();
+      if (registryFileExists) {
+        const parsed = JSON.parse(await fs.promises.readFile(registryPath, 'utf8'));
+        const storedAccounts = Array.isArray(parsed.accounts) ? parsed.accounts : [];
+        registryReadable = true;
+        const knownAccounts = [
+          ['old', '233554279349'],
+          ['new', '233597650556']
+        ];
+        registryAccounts = knownAccounts.map(([label, phoneNumber]) => {
+          const account = storedAccounts.find(item => item && item.phoneNumber === phoneNumber);
+          return {
+            label,
+            registered: Boolean(account),
+            status: account && typeof account.status === 'string' ? account.status : null,
+            tokenHashExists: Boolean(account && typeof account.tokenHash === 'string' && /^[a-f0-9]{64}$/i.test(account.tokenHash))
+          };
+        });
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') registryReadable = false;
+    }
+  }
+
+  return {
+    dataExists,
+    dataWritable,
+    accounts,
+    accountRegistry: { fileExists: registryFileExists, readable: registryReadable, accounts: registryAccounts }
+  };
 }
 
 function matchesStorageDiagnosticSecret(provided, expected) {
