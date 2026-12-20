@@ -189,6 +189,39 @@ function readJsonBody(req) {
   });
 }
 
+function createUsageRecorder(supabaseService) {
+  const pending = new Map();
+  let flushing = false;
+  function record(accountId, metric, increment = 1) {
+    if (!supabaseService || typeof supabaseService.incrementUsageMetric !== 'function') return;
+    if (typeof accountId !== 'string' || !accountId || !['messages_received','commands_processed','media_received','automation_events'].includes(metric)) return;
+    const key = accountId + ':' + metric;
+    pending.set(key, (pending.get(key) || 0) + Math.max(1, Math.min(Number(increment) || 1, 100000)));
+  }
+  async function flush() {
+    if (flushing || !pending.size || !supabaseService) return;
+    flushing = true;
+    try {
+      for (const [key, count] of Array.from(pending.entries())) {
+        const separator = key.lastIndexOf(':');
+        const accountId = key.slice(0, separator);
+        const metric = key.slice(separator + 1);
+        try {
+          await supabaseService.incrementUsageMetric(accountId, metric, count);
+          const remaining = (pending.get(key) || 0) - count;
+          if (remaining > 0) pending.set(key, remaining);
+          else pending.delete(key);
+        } catch (error) {
+          console.warn('[Usage] Could not persist customer metrics:', { accountId, metric, message: error?.message });
+        }
+      }
+    } finally { flushing = false; }
+  }
+  const timer = setInterval(() => { void flush(); }, 30000);
+  timer.unref?.();
+  return { record, flush, close: async () => { clearInterval(timer); await flush(); } };
+}
+
 function createRequestHandler(options = {}) {
   const accountService = options.accountService || createAccountService({ dataDir: options.dataDir });
   const supabaseService = options.supabaseService || null;
@@ -260,12 +293,22 @@ function createRequestHandler(options = {}) {
           sendJson(res, 200, { success: true, events });
           return;
         }
-        const [accounts, events] = await Promise.all([
+        const [accounts, events, usageRows] = await Promise.all([
           supabaseService.listAccounts(),
-          typeof supabaseService.listAdminEvents === 'function' ? supabaseService.listAdminEvents(100) : []
+          typeof supabaseService.listAdminEvents === 'function' ? supabaseService.listAdminEvents(100) : [],
+          typeof supabaseService.listUsageMetrics === 'function' ? supabaseService.listUsageMetrics(30) : []
         ]);
         const sessions = options.sessionManager?.getAllSessions?.() || [];
         const sessionsByAccount = new Map(sessions.map(session => [session.accountId, session]));
+        const usageByAccount = new Map();
+        for (const row of usageRows) {
+          const total = usageByAccount.get(row.account_id) || { messagesReceived: 0, commandsProcessed: 0, mediaReceived: 0, automationEvents: 0 };
+          total.messagesReceived += Number(row.messages_received || 0);
+          total.commandsProcessed += Number(row.commands_processed || 0);
+          total.mediaReceived += Number(row.media_received || 0);
+          total.automationEvents += Number(row.automation_events || 0);
+          usageByAccount.set(row.account_id, total);
+        }
         const now = Date.now();
         const customers = accounts.map(account => {
           const session = sessionsByAccount.get(account.id) || null;
@@ -288,7 +331,8 @@ function createRequestHandler(options = {}) {
             bot: {
               status: session?.status || 'stopped',
               uptimeSeconds: session?.createdAt ? Math.max(0, Math.floor((now - Date.parse(session.createdAt)) / 1000)) : 0
-            }
+            },
+            usageLast30Days: usageByAccount.get(account.id) || { messagesReceived: 0, commandsProcessed: 0, mediaReceived: 0, automationEvents: 0 }
           };
         });
         const memory = process.memoryUsage();
@@ -549,7 +593,8 @@ function createRequestHandler(options = {}) {
         const commandEngine = typeof options.createCommandEngine === 'function'
           ? options.createCommandEngine({ account }) : options.commandEngine;
         const startPromise = options.sessionManager.startSession({
-          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine
+          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine,
+          onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
         });
         startPromise.catch(error => console.error('[Session] Background startup failed:', {
           accountId: account.id, message: error?.message
@@ -759,6 +804,7 @@ function startServer(options = {}) {
     process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
       ? createSupabaseService() : null
   );
+  const usageRecorder = createUsageRecorder(supabaseService);
   const bot = createNexaBot({ developerIds: config.developerIds, deployerId: config.deployerId });
 
   const createCommandEngine = ({ account } = {}) => {
@@ -776,7 +822,8 @@ function startServer(options = {}) {
     startWhatsApp: options.startWhatsApp || startWhatsApp,
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
-  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService }));
+  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, usageRecorder }));
+  server.on('close', () => { void usageRecorder.close(); });
 
   let expiryMonitor = null;
   if (supabaseService && typeof supabaseService.listExpiredAccounts === 'function') {
