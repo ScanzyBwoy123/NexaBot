@@ -709,10 +709,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   }
 
   function cacheIncomingMessage(raw) {
-    if (!raw?.key || raw.key.fromMe || raw.key.remoteJid === 'status@broadcast') return;
+    if (!raw?.key || raw.key.remoteJid === 'status@broadcast') return;
     if (!readAntideleteSettings(commandEngine.settingsFile).enabled) return;
     const cacheKey = antideleteCacheKey(raw.key);
-    if (!cacheKey) return;
+    if (!cacheKey || !raw.message) return;
     const now = Date.now();
     for (const [key, entry] of antideleteMessageCache) {
       if (now - entry.cachedAt > ANTIDELETE_CACHE_TTL_MS) antideleteMessageCache.delete(key);
@@ -723,12 +723,28 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
   }
 
-  async function forwardRevokedMessage(update) {
-    const protocol = update?.update?.message?.protocolMessage ||
-      update?.message?.protocolMessage;
-    if (!protocol || (protocol.type !== 0 && protocol.type !== 'REVOKE')) return;
+  function revokeKeyFromProtocol(raw) {
+    const normalized = typeof baileys.normalizeMessageContent === 'function'
+      ? baileys.normalizeMessageContent(raw?.message)
+      : raw?.message;
+    const protocol = normalized?.protocolMessage || raw?.message?.protocolMessage;
+    const revokeType = proto?.Message?.ProtocolMessage?.Type?.REVOKE;
+    const isRevoke = protocol?.type === 'REVOKE' ||
+      String(protocol?.type ?? '').toUpperCase() === 'REVOKE' ||
+      (revokeType !== undefined && protocol?.type === revokeType);
+    return isRevoke ? protocol.key : null;
+  }
+
+  function isRevokeStub(update) {
+    const stubType = update?.update?.messageStubType;
+    const revokeType = baileys.WAMessageStubType?.REVOKE;
+    return stubType === 'REVOKE' ||
+      String(stubType ?? '').toUpperCase() === 'REVOKE' ||
+      (revokeType !== undefined && stubType === revokeType);
+  }
+
+  async function forwardRevokedMessage(targetKey, source = 'unknown') {
     if (!readAntideleteSettings(commandEngine.settingsFile).enabled) return;
-    const targetKey = protocol.key || update.key;
     const cacheKey = antideleteCacheKey(targetKey);
     const cached = cacheKey ? antideleteMessageCache.get(cacheKey) : null;
     if (!cached || Date.now() - cached.cachedAt > ANTIDELETE_CACHE_TTL_MS) return;
@@ -836,23 +852,36 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           : 0
       });
       for (const message of event?.messages || []) {
-        // Status updates can arrive in append batches as well as notify events.
-        // Always process status broadcasts, but never replay historical chat commands.
         if (message?.key?.remoteJid === 'status@broadcast') {
           try { handlers.onStatusMessage?.(message); } catch (error) {
             handlers.onAutomationError?.(error, { action: 'status_event' });
           }
           continue;
         }
-        if (event?.type && event.type !== 'notify') continue;
+        const revokedKey = revokeKeyFromProtocol(message);
+        if (revokedKey) {
+          void forwardRevokedMessage(revokedKey, 'messages.upsert protocolMessage').catch(error => {
+            handlers.onAntideleteError?.(error, message);
+          });
+          continue;
+        }
+        if (event?.type && event.type !== 'notify' && event.type !== 'append') continue;
         cacheIncomingMessage(message);
-        handleBaileysMessage(message);
+        if (event?.type === 'notify') handleBaileysMessage(message);
       }
     });
-    client.ev.on('messages.update', updates => {
-      for (const update of updates || []) void forwardRevokedMessage(update).catch(error => {
-        handlers.onAntideleteError?.(error, update);
+    client.ev.on('messages.delete', event => {
+      for (const key of event?.keys || []) void forwardRevokedMessage(key, 'messages.delete').catch(error => {
+        handlers.onAntideleteError?.(error, key);
       });
+    });
+    client.ev.on('messages.update', updates => {
+      for (const update of updates || []) {
+        if (!isRevokeStub(update)) continue;
+        void forwardRevokedMessage(update.key, 'messages.update REVOKE').catch(error => {
+          handlers.onAntideleteError?.(error, update);
+        });
+      }
     });
   } else {
     // Return the processing promise so callers and tests can await completion.
