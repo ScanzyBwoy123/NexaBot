@@ -183,10 +183,37 @@
       } else {
         if (!qrPayload) throw new Error('WhatsApp has not provided a QR code yet. Please try again.');
         if (typeof QRCode !== 'function') throw new Error('QR display library could not load. Refresh this page and try again.');
-        new QRCode(qrCode, {text:qrPayload,width:210,height:210,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+        function renderQr(value) {
+          qrCode.replaceChildren();
+          new QRCode(qrCode, {text:value,width:210,height:210,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
+        }
+        renderQr(qrPayload);
         qrWrap.style.display = 'block';
         status('Your QR code is ready. Scan it from WhatsApp Linked Devices. Keep this page open.');
         generateButton.textContent = 'Refresh QR code';
+        void (async () => {
+          let latestQr = qrPayload;
+          const qrDeadline = Date.now() + 120000;
+          while (Date.now() < qrDeadline && qrWrap.style.display === 'block') {
+            await new Promise(resolve => setTimeout(resolve,2000));
+            try {
+              const live = await request('/session/status?accountId=' + encodeURIComponent(accountId),'GET');
+              const liveSession = live.session || {};
+              if (liveSession.status === 'connected') {
+                qrWrap.style.display = 'none';
+                status('WhatsApp connected successfully to NexaBot.');
+                return;
+              }
+              if (liveSession.pairingQr && liveSession.pairingQr !== latestQr) {
+                latestQr = liveSession.pairingQr;
+                renderQr(latestQr);
+                status('QR code refreshed. Scan the latest code in WhatsApp Linked Devices.');
+              }
+            } catch (error) {
+              status(error.message || 'Connection status temporarily unavailable. Keep this page open.');
+            }
+          }
+        })();
       }
     } catch (error) {
       const message = error.message || 'Could not generate a pairing code.';
