@@ -71,7 +71,7 @@ function createRequestHandler(options = {}) {
       if (origin === allowedOrigin) {
         res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
         res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       }
       if (req.method === 'OPTIONS') {
@@ -89,7 +89,7 @@ function createRequestHandler(options = {}) {
       }
 
       if (req.method === 'GET' && route === '/accounts') {
-        sendJson(res, 200, { success: true, accounts: await accountService.getAccounts() });
+        sendJson(res, 403, { success: false, error: 'Account listing is private.' });
         return;
       }
 
@@ -100,8 +100,18 @@ function createRequestHandler(options = {}) {
         }
         const body = await readJsonBody(req);
         const result = await accountService.registerPendingAccount(body.phoneNumber);
-        sendJson(res, result.existing ? 200 : 201, { success: true, existing: result.existing, account: result.account });
+        sendJson(res, result.existing ? 200 : 201, { success: true, existing: result.existing, account: result.account, ...(result.accessToken ? { accessToken: result.accessToken } : {}), ...(result.requiresRecovery ? { requiresRecovery: true } : {}) });
         return;
+      }
+
+      async function requireAccountAccess(accountId) {
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer ([a-f0-9]{64})$/i.exec(authorization);
+        if (!match || !(await accountService.verifyAccountToken(accountId, match[1]))) {
+          sendJson(res, 401, { success: false, error: 'Account authorization required.' });
+          return null;
+        }
+        return accountService.getAccount(accountId);
       }
 
       if (req.method === 'POST' && route === '/session/start') {
@@ -110,7 +120,8 @@ function createRequestHandler(options = {}) {
           return;
         }
         const body = await readJsonBody(req);
-        const account = await accountService.getAccount(body.accountId);
+        const account = await requireAccountAccess(body.accountId);
+        if (!account) return;
         if (!account) {
           sendJson(res, 404, { success: false, error: 'NexaBot account not found.' });
           return;
@@ -135,7 +146,8 @@ function createRequestHandler(options = {}) {
       }
 
       if (req.method === 'GET' && route === '/session/status') {
-        const account = await accountService.getAccount(url.searchParams.get('accountId'));
+        const account = await requireAccountAccess(url.searchParams.get('accountId'));
+        if (!account) return;
         if (!account) {
           sendJson(res, 404, { success: false, error: 'NexaBot account not found.' });
           return;
@@ -157,7 +169,8 @@ function createRequestHandler(options = {}) {
 
       if (req.method === 'POST' && route === '/pairing/request') {
         const body = await readJsonBody(req);
-        const account = await accountService.getAccount(body.accountId);
+        const account = await requireAccountAccess(body.accountId);
+        if (!account) return;
         if (!account) {
           sendJson(res, 404, { success: false, error: 'NexaBot account not found.' });
           return;
