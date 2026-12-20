@@ -71,6 +71,19 @@ function createAccountService(options = {}) {
     });
   }
 
+  async function rotateAccountToken(accountId) {
+    return withLock(async () => {
+      const accounts = await readAccounts();
+      const account = accounts.find(item => item.id === accountId);
+      if (!account) throw new Error('Account not found.');
+      const accessToken = crypto.randomBytes(32).toString('hex');
+      account.tokenHash = hashToken(accessToken).toString('hex');
+      account.tokenIssuedAt = new Date().toISOString();
+      await writeAccounts(accounts);
+      return { accessToken, account: { id: account.id, phoneNumber: account.phoneNumber, status: account.status } };
+    });
+  }
+
   async function getAccount(accountId) {
     if (typeof accountId !== 'string' || !accountId.trim()) return null;
     return (await readAccounts()).find(item => item.id === accountId) || null;
@@ -112,7 +125,7 @@ function createAccountService(options = {}) {
     });
   }
 
-  return { registerPendingAccount, getAccount, verifyAccountToken, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
+  return { registerPendingAccount, rotateAccountToken, getAccount, verifyAccountToken, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
 }
 
 module.exports = { normalizePhoneNumber, createAccountService };
