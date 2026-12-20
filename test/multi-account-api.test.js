@@ -133,6 +133,29 @@ test('a verified user cannot claim a phone already linked to another auth user',
   }
 });
 
+test('registration does not let a new email claim an unlinked legacy phone account', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-legacy-claim-'));
+  try {
+    process.env.ENABLE_PUBLIC_REGISTRATION = 'true';
+    const accountService = createAccountService({ dataDir: dir });
+    await accountService.seedLegacyAccount('0241234567', '0b6cbd3a-3b18-4ac6-a5c5-2f96a7b0bb8f');
+    const supabaseService = createFakeSupabaseService();
+    const handler = createRequestHandler({ accountService, supabaseService });
+    const result = await request(
+      handler,
+      'POST',
+      '/accounts/register',
+      { phoneNumber: '0241234567' },
+      { authorization: 'Bearer valid-user-token' }
+    );
+    assert.equal(result.statusCode, 409);
+    assert.equal(supabaseService.accounts.length, 0);
+  } finally {
+    delete process.env.ENABLE_PUBLIC_REGISTRATION;
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('expired trial is blocked and its WhatsApp session is stopped without deleting auth data', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-expired-trial-'));
   try {
