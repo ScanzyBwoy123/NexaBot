@@ -534,7 +534,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
     if (ownerJid && typeof client.sendMessage === 'function') {
       try {
-        await client.sendMessage(ownerJid, {
+        await client.sendMessage(deployerJid, {
           text: [
             '🚨 *NexaBot Abuse Alert*',
             `Sender: +${number || 'Unavailable'}`,
@@ -653,7 +653,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           if (typeof client.sendMessage !== 'function') {
             throw new Error('WhatsApp report delivery is unavailable.');
           }
-          const ownerJid = `${ownerNumber}@s.whatsapp.net`;
+          const deployerJid = `${deployerNumber}@s.whatsapp.net`;
           const messageText = [
             '📩 *NexaBot Report*',
             `From: +${String(report.senderId || '').replace(/[^0-9]/g, '') || 'Unavailable'}`,
@@ -663,7 +663,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             '',
             report.report
           ].join('\n');
-          await client.sendMessage(ownerJid, { text: messageText });
+          await client.sendMessage(deployerJid, { text: messageText });
         },
         reply: async response => {
           pendingReplyCount++;
@@ -734,10 +734,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     if (!cached || Date.now() - cached.cachedAt > ANTIDELETE_CACHE_TTL_MS) return;
     antideleteMessageCache.delete(cacheKey);
 
-    const ownerNumber = typeof commandEngine.ownerId === 'string'
-      ? commandEngine.ownerId.replace(/[^0-9]/g, '')
+    // Each customer's bot reports deleted messages to its own deployer,
+    // never to the platform developer or another customer's account.
+    const deployerIdentity = commandEngine.deployerId || commandEngine.ownerId;
+    const deployerNumber = typeof deployerIdentity === 'string'
+      ? deployerIdentity.replace(/[^0-9]/g, '')
       : '';
-    if (!/^[1-9]\d{7,14}$/.test(ownerNumber) || typeof client.sendMessage !== 'function') return;
+    if (!/^[1-9]\d{7,14}$/.test(deployerNumber) || typeof client.sendMessage !== 'function') return;
 
     const original = cached.raw;
     const chatId = original.key.remoteJid;
@@ -753,7 +756,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       `Chat: ${groupName}`,
       `Deleted: ${new Date().toISOString()}`
     ].join('\n');
-    const ownerJid = `${ownerNumber}@s.whatsapp.net`;
+    const deployerJid = `${deployerNumber}@s.whatsapp.net`;
     const content = unwrapMessageContent(original.message);
     const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
       .find(type => content?.[type]);
@@ -766,15 +769,15 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         if (source.mimetype) payload.mimetype = source.mimetype;
         if (source.caption) payload.caption = source.caption;
         if (source.fileName) payload.fileName = source.fileName;
-        await client.sendMessage(ownerJid, { text: header });
-        await client.sendMessage(ownerJid, payload);
+        await client.sendMessage(deployerJid, { text: header });
+        await client.sendMessage(deployerJid, payload);
         return;
       } catch (error) {
         handlers.onAntideleteError?.(error, original);
       }
     }
     const body = extractMessageText(original) || '[Message content could not be recovered]';
-    await client.sendMessage(ownerJid, { text: `${header}\n\n${body}` });
+    await client.sendMessage(deployerJid, { text: `${header}\n\n${body}` });
   }
 
   function handleBaileysMessage(raw) {

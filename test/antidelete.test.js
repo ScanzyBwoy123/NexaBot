@@ -24,39 +24,40 @@ test('antidelete is enabled by default and persists activation', () => {
   }
 });
 
-test('antidelete activation is restricted to the configured owner', async () => {
+test('every registered deployer can enable and disable antidelete on their own bot', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-command-'));
   const settingsFile = path.join(directory, 'settings.json');
   const ownerId = '233554279349';
   const deployerId = '233241234567';
+  const otherNumber = '233501112223';
   const engine = createNexaBot({ ownerId, deployerId, settingsFile });
   const replies = [];
   try {
-    const denied = await engine.handle({
-      text: '.antidelete on', senderId: deployerId,
-      reply: async message => replies.push(message)
-    });
-    assert.equal(denied.code, 'OWNER_ONLY');
-    assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
-
     const enabled = await engine.handle({
-      text: '.antidelete on', senderId: ownerId,
+      text: '.antidelete on', senderId: deployerId,
       reply: async message => replies.push(message)
     });
     assert.equal(enabled.ok, true);
     assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: true });
 
-    await engine.handle({
-      text: '.antidelete off', senderId: ownerId,
+    const disabled = await engine.handle({
+      text: '.antidelete off', senderId: deployerId,
       reply: async message => replies.push(message)
     });
+    assert.equal(disabled.ok, true);
     assert.deepEqual(readAntideleteSettings(settingsFile), { enabled: false });
+
+    const unauthorized = await engine.handle({
+      text: '.antidelete on', senderId: otherNumber,
+      reply: async message => replies.push(message)
+    });
+    assert.equal(unauthorized.code, 'DEPLOYER_ONLY');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('enabled antidelete forwards a cached deleted text message privately to the owner', async () => {
+test('enabled antidelete forwards a cached deleted text message privately to this bot deployer', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-event-'));
   const settingsFile = path.join(directory, 'settings.json');
   updateAntideleteSettings(settingsFile, { enabled: true });
@@ -70,6 +71,7 @@ test('enabled antidelete forwards a cached deleted text message privately to the
   };
   const commandEngine = {
     ownerId: '233554279349',
+    deployerId: '233241234567',
     settingsFile,
     handle: async () => ({ handled: false })
   };
@@ -91,7 +93,7 @@ test('enabled antidelete forwards a cached deleted text message privately to the
     }]);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].jid, '233554279349@s.whatsapp.net');
+    assert.equal(sent[0].jid, '233241234567@s.whatsapp.net');
     assert.match(sent[0].payload.text, /Original message text/);
     assert.match(sent[0].payload.text, /Test Group/);
   } finally {

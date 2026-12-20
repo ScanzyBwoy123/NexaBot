@@ -11,7 +11,7 @@ const plannedCommands = [
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
-  ['antidelete', 'Privately notify the owner about recoverable deleted messages.', 'owner'],
+  ['antidelete', 'Send recoverable deleted-message alerts privately to this bot deployer.', 'deployer'],
   ['abuse', 'Configure abusive-message filtering.', 'owner'],
   ['block', 'Block a WhatsApp contact by phone number.', 'deployer'],
   ['unblock', 'Unblock a WhatsApp contact by phone number.', 'deployer'],
@@ -130,7 +130,7 @@ function createCommands(options = {}) {
           }
           try {
             const updated = updateAntideleteSettings(options.settingsFile, { enabled: requested === 'on' });
-            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\nDeleted-message alerts will be sent privately to the configured Owner.` };
+            return { message: `✅ *antidelete* is now ${updated.enabled ? 'ON' : 'OFF'}.\nRecoverable deleted-message alerts will be sent privately to your WhatsApp number.` };
           } catch (error) {
             return { message: error.message || 'Could not save antidelete settings.' };
           }
