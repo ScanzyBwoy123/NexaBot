@@ -157,8 +157,8 @@ test('one-time re-pairing resets only the designated new test account', async ()
       },
       async getAccountForUser(accountId, authUserId) {
         const rows = [
-          { id: newId, phone_e164: '233597650556', auth_user_id: 'new-user' },
-          { id: oldId, phone_e164: '233554279349', auth_user_id: 'old-user' }
+          { id: newId, phone_e164: '233597650556', auth_user_id: 'new-user', is_lifetime_free: true, subscription_status: 'free' },
+          { id: oldId, phone_e164: '233554279349', auth_user_id: 'old-user', is_lifetime_free: true, subscription_status: 'free' }
         ];
         return rows.find(row => row.id === accountId && row.auth_user_id === authUserId) || null;
       }
