@@ -238,7 +238,7 @@ function createRequestHandler(options = {}) {
       const route = url.pathname.replace(/\/+$/, '') || '/';
 
       if (req.method === 'GET' && route === '/health') {
-        sendJson(res, 200, { success: true, status: 'online', service: 'NexaBot' });
+        sendJson(res, 200, { success: true, status: 'online', service: 'NexaBot', authConfigured: Boolean(supabaseService) });
         return;
       }
 
