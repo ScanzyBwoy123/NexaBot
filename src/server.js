@@ -670,6 +670,87 @@ function createRequestHandler(options = {}) {
   };
 }
 
+function isSubscriptionEligibleForAutoReconnect(account, now = Date.now()) {
+  if (!account || account.account_status === 'suspended') return false;
+  if (account.is_lifetime_free === true) return true;
+  if (account.subscription_status === 'trialing') {
+    const expiry = Date.parse(account.trial_expires_at || '');
+    return Number.isFinite(expiry) && expiry > now;
+  }
+  if (account.subscription_status === 'active') {
+    const expiry = Date.parse(account.subscription_expires_at || '');
+    return Number.isFinite(expiry) && expiry > now;
+  }
+  return false;
+}
+
+async function hasSavedWhatsAppCredentials(authRootDir, accountId) {
+  const credentialPath = path.join(authRootDir, accountId, 'baileys', 'creds.json');
+  try {
+    const stats = await fs.promises.lstat(credentialPath);
+    if (!stats.isFile() || stats.isSymbolicLink()) return false;
+    const credentials = JSON.parse(await fs.promises.readFile(credentialPath, 'utf8'));
+    // A saved file alone is not proof of a paired account. Baileys sets "me"
+    // after successful pairing; do not start an unpaired account automatically.
+    return Boolean(credentials && credentials.me && typeof credentials.me.id === 'string');
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.warn('[Session recovery] Saved credentials could not be inspected:', {
+        accountId, message: error.message
+      });
+    }
+    return false;
+  }
+}
+
+async function restoreWhatsAppSessions({ supabaseService, accountService, sessionManager, createCommandEngine, authRootDir }) {
+  if (!supabaseService || typeof supabaseService.listAccounts !== 'function') {
+    console.warn('[Session recovery] Supabase account list unavailable; automatic recovery skipped.');
+    return { started: 0, skipped: 0 };
+  }
+
+  // If Supabase is unavailable, fail closed: never guess which accounts may run.
+  const accounts = await supabaseService.listAccounts();
+  let started = 0;
+  let skipped = 0;
+
+  for (const account of accounts) {
+    if (!account?.id || !account.phone_e164 || !isSubscriptionEligibleForAutoReconnect(account)) {
+      skipped++;
+      continue;
+    }
+    if (sessionManager.getSession(account.id)) continue;
+
+    const credentialsExist = await hasSavedWhatsAppCredentials(authRootDir, account.id);
+    if (!credentialsExist) {
+      skipped++;
+      console.info('[Session recovery] No paired credentials found; manual pairing remains available:', account.id);
+      continue;
+    }
+
+    try {
+      const localAccount = await accountService.seedLegacyAccount(account.phone_e164, account.id);
+      const commandEngine = createCommandEngine({ account: localAccount });
+      // Deliberately omit resetAuth: existing WhatsApp credentials must be reused.
+      await sessionManager.startSession({
+        accountId: localAccount.id,
+        phoneNumber: localAccount.phoneNumber,
+        commandEngine
+      });
+      started++;
+      console.info('[Session recovery] Existing WhatsApp session startup requested:', account.id);
+    } catch (error) {
+      skipped++;
+      console.warn('[Session recovery] Could not restore account; saved credentials were left untouched:', {
+        accountId: account.id, message: error.message
+      });
+    }
+  }
+
+  console.info('[Session recovery] Startup recovery finished:', { started, skipped });
+  return { started, skipped };
+}
+
 function startServer(options = {}) {
   const config = validateConfiguration(options);
   const dataDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
@@ -740,6 +821,18 @@ function startServer(options = {}) {
       console.log('NexaBot server listening on port ' + server.address().port);
       console.log('Registered commands: ' + bot.list().length);
       console.log('NexaBot persistent storage check passed.');
+      const authRootDir = path.resolve(process.env.NEXABOT_AUTH_DIR || dataDir);
+      // Run recovery after the HTTP listener is available so one slow WhatsApp
+      // connection cannot prevent the platform API from starting.
+      restoreWhatsAppSessions({
+        supabaseService,
+        accountService,
+        sessionManager,
+        createCommandEngine,
+        authRootDir
+      }).catch(error => {
+        console.warn('[Session recovery] Startup recovery failed; existing credentials were preserved:', error.message);
+      });
     });
   }).catch(error => {
     console.error('NexaBot persistent storage check failed:', error.message);
@@ -758,4 +851,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { startServer, validateConfiguration, createRequestHandler };
+module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions };
