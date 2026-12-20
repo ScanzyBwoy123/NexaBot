@@ -4,12 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const DEFAULT_STATUS_AUTOMATION = Object.freeze({
-  autoView: false,
-  autoLike: false,
+  autoView: true,
+  autoLike: true,
   autoLikeEmoji: '❤️',
-  autoReact: false,
+  autoReact: true,
   autoReactEmoji: '🔥'
 });
+
+const AUTO_LIKE_EMOJIS = Object.freeze(['❤️', '💚', '💙', '💜', '🧡', '💛', '🔥', '😍', '🥰', '😂', '👏', '😘']);
+
+function chooseAutoLikeEmoji(random = Math.random) {
+  const index = Math.floor(random() * AUTO_LIKE_EMOJIS.length);
+  return AUTO_LIKE_EMOJIS[Math.min(AUTO_LIKE_EMOJIS.length - 1, Math.max(0, index))];
+}
 
 function readStatusAutomationSettings(settingsFile) {
   if (!settingsFile) return { ...DEFAULT_STATUS_AUTOMATION };
@@ -60,5 +67,7 @@ module.exports = {
   DEFAULT_STATUS_AUTOMATION,
   readStatusAutomationSettings,
   updateStatusAutomationSettings,
-  validReactionEmoji
+  validReactionEmoji,
+  AUTO_LIKE_EMOJIS,
+  chooseAutoLikeEmoji
 };
