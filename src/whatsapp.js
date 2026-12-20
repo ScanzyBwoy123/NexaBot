@@ -840,10 +840,17 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       });
 
       if (wantsView && !state.viewed) {
-        // Private mode: process the incoming status without sending a read receipt.
-        // WhatsApp does not provide a supported way to mark a status as viewed invisibly.
-        state.viewed = true;
-        emitStatusAutomationEvent('action_succeeded', { action: 'private_view' });
+        if (typeof client.readMessages !== 'function') {
+          reportStatusAutomationError(new Error('WhatsApp read-receipt method unavailable.'), 'view');
+        } else {
+          try {
+            await client.readMessages([key]);
+            state.viewed = true;
+            emitStatusAutomationEvent('action_succeeded', { action: 'view' });
+          } catch (error) {
+            reportStatusAutomationError(error, 'view');
+          }
+        }
       }
 
       if (wantsReaction && !state.reacted) {
@@ -933,14 +940,15 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           ? event.messages.filter(message => message?.key?.remoteJid === 'status@broadcast').length
           : 0
       });
-      // Ignore history append events so old commands are never replayed.
-      if (event?.type && event.type !== 'notify') return;
       for (const message of event?.messages || []) {
-        cacheIncomingMessage(message);
+        // Status updates can arrive in append batches as well as notify events.
+        // Always process status broadcasts, but never replay historical chat commands.
         if (message?.key?.remoteJid === 'status@broadcast') {
           void handleStatusMessage(message);
           continue;
         }
+        if (event?.type && event.type !== 'notify') continue;
+        cacheIncomingMessage(message);
         handleBaileysMessage(message);
       }
     });
