@@ -177,7 +177,9 @@ function createSupabaseService(options = {}) {
     listAccounts,
     recordAdminEvent,
     listAdminEvents,
-    updateSubscriptionStatus
+    updateSubscriptionStatus,
+    incrementUsageMetric,
+    listUsageMetrics
   };
 }
 
