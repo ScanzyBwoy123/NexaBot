@@ -106,6 +106,7 @@ test('protected recovery rotates only the designated new test account token', as
   const service = createAccountService({ dataDir: dir });
   try {
     const accountId = '36af0ab3-8015-447d-9025-afd2876292e8';
+    await service.seedLegacyAccount('0597650556', accountId);
     const registered = await service.registerPendingAccount('0597650556');
     assert.equal(registered.account.id, accountId);
     process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET = 'test-admin-secret';
