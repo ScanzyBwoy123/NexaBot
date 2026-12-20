@@ -20,7 +20,12 @@ test('registers accounts idempotently and persists them', async () => {
     const second = await service.registerPendingAccount('+233554279349');
     assert.equal(first.success, true);
     assert.equal(first.existing, false);
+    assert.equal(typeof first.accessToken, 'string');
+    assert.equal(first.accessToken.length, 64);
     assert.equal(second.existing, true);
+    assert.equal(second.accessToken, null);
+    assert.equal(await service.verifyAccountToken(first.account.id, first.accessToken), true);
+    assert.equal(await service.verifyAccountToken(first.account.id, 'wrong-token'), false);
     assert.equal(second.account.id, first.account.id);
     const reopened = createAccountService({ dataDir: dir });
     assert.equal((await reopened.getAccount(first.account.id)).phoneNumber, '233554279349');
@@ -36,7 +41,10 @@ test('preserves a legacy account ID without replacing it', async () => {
     const id = 'f7d2c2cb-ea19-42de-a2ed-1de467a65624';
     const account = await service.seedLegacyAccount('0554279349', id);
     assert.equal(account.id, id);
-    assert.equal((await service.registerPendingAccount('233554279349')).account.id, id);
+    const registered = await service.registerPendingAccount('233554279349');
+    assert.equal(registered.account.id, id);
+    assert.equal(typeof registered.accessToken, 'string');
+    assert.equal(await service.verifyAccountToken(id, registered.accessToken), true);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
