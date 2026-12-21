@@ -898,7 +898,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const senderIdentityList = [...senderIdentityAliases].filter(Boolean);
     const senderNumber = senderIdentityList.map(value => {
       if (typeof value !== 'string') return '';
-      const jidNumber = value.match(/^([1-9]\\d{7,14})(?::\\d+)?@(?:s\\.whatsapp\\.net|c\\.us)$/i)?.[1];
+      const jidNumber = value.match(/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i)?.[1];
       if (jidNumber) return jidNumber;
       return /^([1-9]\\d{7,14})$/.test(value) ? value : '';
     }).find(Boolean) || '';
