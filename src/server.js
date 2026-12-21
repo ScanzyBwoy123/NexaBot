@@ -368,7 +368,7 @@ function createRequestHandler(options = {}) {
       if (req.method === 'POST' && route === '/webhooks/paystack') {
         const secret = process.env.PAYSTACK_SECRET_KEY;
         const webhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
-        if (!secret) {
+        if (!secret || !supabaseService) {
           sendJson(res, 503, { success: false, error: 'Payment verification is not configured.' });
           return;
         }
@@ -434,12 +434,6 @@ function createRequestHandler(options = {}) {
           sendJson(res, 409, { success: false, error: 'This account already has lifetime access.' });
           return;
         }
-        if (account.subscription_status === 'active' &&
-            Date.parse(account.subscription_expires_at || '') > Date.now()) {
-          sendJson(res, 409, { success: false, error: 'Your subscription is already active.' });
-          return;
-        }
-
         const reference = 'nexabot_' + crypto.randomUUID().replace(/-/g, '');
         const invoice = await supabaseService.reserveBillingTransaction(account.id, user.id, reference);
         let checkout;
