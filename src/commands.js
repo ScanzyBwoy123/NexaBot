@@ -332,7 +332,7 @@ function createCommands(options = {}) {
           if (!isGroup || !groupMetadata) {
             return { message: 'This command can only be used in a WhatsApp group.' };
           }
-          if (!isGroupAdmin) return { message: 'Only a group administrator can use .tagall.' };
+          // Available to every user authorized for this deployed NexaBot instance.
           if ((args[0] || '').toLowerCase() !== 'confirm') {
             return { message: '⚠️ This mentions every group member. To confirm, send .tagall confirm [optional message].' };
           }
