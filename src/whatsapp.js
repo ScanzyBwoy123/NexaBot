@@ -851,16 +851,15 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const senderNumber = senderId.match(/^([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net$/i)?.[1] ||
       senderId.match(/^([1-9]\d{7,14})@c\.us$/i)?.[1] || '';
     const senderName = typeof original.pushName === 'string' ? original.pushName.trim() : '';
-    // Never identify a group or opaque LID as the sender. Skip recovery unless
-    // WhatsApp supplied both a display name and a verified phone-number JID.
-    if (!senderName || !senderNumber) {
-      console.info('[WhatsApp] Anti-delete skipped: sender identity unavailable.', {
-        clientId: client.nexabotAuth?.clientId || null,
-        hasSenderName: Boolean(senderName),
-        hasVerifiedPhoneNumber: Boolean(senderNumber)
-      });
-      return;
-    }
+    // Match WA-AutoBot behaviour: recover every cached deletion even when
+    // WhatsApp omits sender metadata. Never fabricate an identity; label it Unknown.
+    const senderLabel = senderName && senderNumber
+      ? `${senderName} (+${senderNumber})`
+      : senderName
+        ? senderName
+        : senderNumber
+          ? `+${senderNumber}`
+          : 'Unknown sender';
     let groupName = 'Private chat';
     if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
       try { groupName = (await client.groupMetadata(chatId)).subject || 'WhatsApp group'; }
@@ -868,7 +867,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
     const header = [
       '🗑️ *NexaBot Deleted Message Alert*',
-      `Sender: ${senderName} (+${senderNumber})`,
+      `Sender: ${senderLabel}`,
       `Chat: ${groupName}`,
       `Deleted: ${new Date().toISOString()}`
     ].join('\\n');
