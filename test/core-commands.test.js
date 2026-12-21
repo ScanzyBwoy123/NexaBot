@@ -29,7 +29,7 @@ test('menu lists active commands vertically without ordinary descriptions', asyn
   assert.doesNotMatch(menu, /Available now|In development/);
   assert.doesNotMatch(menu, /\.ping —|\.report —|\.autolike —/);
   assert.match(menu, /Use \.help <command> for command details/);
-  assert.match(menu, /\\.vv/);
+  assert.match(menu, /\.vv/);
 });
 
 test('help explains a working command and labels unfinished commands', async () => {
