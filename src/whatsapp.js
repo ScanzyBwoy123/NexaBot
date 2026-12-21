@@ -848,8 +848,8 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       const resolved = await identityResolver.resolve(senderId);
       if (resolved?.pn) senderId = resolved.pn;
     }
-    const senderNumber = senderId.match(/^([1-9]\\d{7,14})(?::\\d+)?@s\\.whatsapp\\.net$/i)?.[1] ||
-      senderId.match(/^([1-9]\\d{7,14})@c\\.us$/i)?.[1] || '';
+    const senderNumber = senderId.match(/^([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net$/i)?.[1] ||
+      senderId.match(/^([1-9]\d{7,14})@c\.us$/i)?.[1] || '';
     const senderName = typeof original.pushName === 'string' ? original.pushName.trim() : '';
     // Never identify a group or opaque LID as the sender. Skip recovery unless
     // WhatsApp supplied both a display name and a verified phone-number JID.
