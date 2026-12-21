@@ -33,6 +33,13 @@
     .status{display:none;margin-top:15px;padding:12px 13px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
     .steps{margin:22px 0 0;padding:17px 0 0;border-top:1px solid #24473c;color:var(--muted);font-size:13px;line-height:1.8}
     .steps strong{color:#e9fff4}
+    .plans{margin-top:20px;padding:17px;border:1px solid #376555;border-radius:15px;background:#0b241d}
+    .trial-note{padding:11px 12px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5}
+    .plans h3{font-size:15px;margin:17px 0 10px}
+    .price-row{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #24473c;font-size:13px}
+    .price-row:last-of-type{border-bottom:0}
+    .price-row strong{color:#e9fff4;font-size:15px}
+    .referral-note{margin:13px 0 0;color:var(--muted);font-size:12px;line-height:1.6}
     .auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
     .auth-actions button{margin:0;min-height:44px;background:#20483b;color:#effff7;border:1px solid #39745e}
     .auth-status{display:none;margin-top:14px;padding:12px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
@@ -91,6 +98,13 @@
       <strong>On your phone:</strong><br>
       WhatsApp → Linked devices → Link a device → Link with phone number instead → Enter the code.
     </div>
+    <section class="plans" aria-label="NexaBot trial and subscription pricing">
+      <div class="trial-note"><strong>🎁 Start with a 3-day free trial.</strong><br>Your trial status and expiry will be shown when you start connecting your WhatsApp. No payment is required to begin an eligible trial.</div>
+      <h3>Simple monthly pricing</h3>
+      <div class="price-row"><span>First 60 paying customers</span><strong>GHS 30/month</strong></div>
+      <div class="price-row"><span>Standard subscription after the first 60</span><strong>GHS 60/month</strong></div>
+      <p class="referral-note"><strong>Refer 6 paying subscribers, get 1 month free.</strong> Referrals must become verified paying customers. Payment checkout will be announced when billing is ready; no payment is being collected on this page yet.</p>
+    </section>
   </section>
   <footer>One simple pairing page · NexaBot</footer>
 </main>
