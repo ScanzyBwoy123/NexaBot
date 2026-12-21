@@ -295,6 +295,115 @@ function createRequestHandler(options = {}) {
       const route = url.pathname.replace(/\/+$/, '') || '/';
 
       const byteHarborBotMatch = /^\/integrations\/byteharbor\/v1\/bots\/([0-9a-f-]{36})$/i.exec(route);
+
+      const byteHarborPairingMatch = /^\/integrations\/byteharbor\/v1\/bots\/([0-9a-f-]{36})\/(pairing\/start|pairing\/code)$/i.exec(route);
+      if (byteHarborPairingMatch && req.method === 'POST') {
+        if (!options.byteHarborService || !options.sessionManager ||
+            typeof options.createCommandEngine !== 'function') {
+          sendJson(res, 503, { success: false, error: 'ByteHarbor pairing service is unavailable.' });
+          return;
+        }
+        const user = await options.byteHarborService.verifyAccessToken(
+          /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1]
+        );
+        if (!user) {
+          sendJson(res, 401, { success: false, error: 'Sign in with a verified ByteHarbor email address.' });
+          return;
+        }
+        const bot = await options.byteHarborService.getCustomerBotForOwner(byteHarborPairingMatch[1], user.id);
+        if (!bot) {
+          sendJson(res, 404, { success: false, error: 'ByteHarbor bot not found for this account.' });
+          return;
+        }
+        if (!bot.whatsapp_number) {
+          sendJson(res, 400, { success: false, error: 'Add the WhatsApp number to this bot before pairing.' });
+          return;
+        }
+        const phoneNumber = normalizePhoneNumber(bot.whatsapp_number);
+        const secret = process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+        if (!secret || secret.length < 32) {
+          sendJson(res, 503, { success: false, error: 'Secure trial verification is not configured.' });
+          return;
+        }
+
+        if (byteHarborPairingMatch[2] === 'pairing/start') {
+          if (bot.nexabot_account_id && bot.nexabot_account_id !== bot.id) {
+            sendJson(res, 409, { success: false, error: 'This bot is already linked to another runtime account.' });
+            return;
+          }
+          const account = await accountService.registerIntegrationAccount(phoneNumber, bot.id);
+          const existingSession = options.sessionManager.getSession(account.account.id);
+          if (!existingSession) {
+            const commandEngine = options.createCommandEngine({ account: {
+              id: account.account.id,
+              phoneNumber: account.account.phoneNumber
+            } });
+            await options.sessionManager.startSession({
+              accountId: account.account.id,
+              phoneNumber: account.account.phoneNumber,
+              commandEngine,
+              onAuthenticated: async () => {
+                const phoneHash = crypto.createHmac('sha256', secret)
+                  .update(phoneNumber, 'utf8').digest('hex');
+                const result = await options.byteHarborService.confirmPairingAndClaimTrial({
+                  botId: bot.id,
+                  nexabotAccountId: account.account.id,
+                  verifiedPhone: phoneNumber,
+                  phoneHash
+                });
+                const outcome = Array.isArray(result) ? result[0] : result;
+                console.info('[ByteHarbor] WhatsApp pairing confirmed:', {
+                  botId: bot.id,
+                  trialActivated: Boolean(outcome?.trial_activated),
+                  reason: outcome?.reason || 'unknown'
+                });
+              }
+            });
+          }
+          sendJson(res, 202, {
+            success: true,
+            accountId: account.account.id,
+            session: options.sessionManager.getSession(account.account.id)
+          });
+          return;
+        }
+
+        const session = options.sessionManager.getSession(bot.nexabot_account_id || bot.id);
+        const client = options.sessionManager.getClient(bot.nexabot_account_id || bot.id);
+        if (!session || !client || session.pairingReady === false) {
+          sendJson(res, 503, { success: false, error: 'Start pairing first; the WhatsApp session is not ready yet.' });
+          return;
+        }
+        const now = Date.now();
+        let attempt = pairingAttempts.get(phoneNumber);
+        if (attempt && now - attempt.startedAt >= pairingWindowMs) {
+          pairingAttempts.delete(phoneNumber);
+          attempt = null;
+        }
+        if (attempt && attempt.count >= maxPairingAttempts) {
+          const retry = Math.ceil((pairingWindowMs - (now - attempt.startedAt)) / 1000);
+          sendJson(res, 429, { success: false, error: 'Too many pairing requests. Try again later.' },
+            { 'Retry-After': String(retry) });
+          return;
+        }
+        if (attempt) attempt.count += 1;
+        else pairingAttempts.set(phoneNumber, { count: 1, startedAt: now });
+        const cooldownUntil = failedPairingCooldowns.get(phoneNumber);
+        if (cooldownUntil && now < cooldownUntil) {
+          sendJson(res, 429, { success: false, error: 'Pairing failed recently. Wait before trying again.' },
+            { 'Retry-After': String(Math.ceil((cooldownUntil - now) / 1000)) });
+          return;
+        }
+        try {
+          const code = await requestPairingCode(client, phoneNumber);
+          failedPairingCooldowns.delete(phoneNumber);
+          sendJson(res, 200, { success: true, code });
+        } catch (error) {
+          failedPairingCooldowns.set(phoneNumber, Date.now() + failedPairingCooldownMs);
+          throw error;
+        }
+        return;
+      }
       if (req.method === 'GET' && byteHarborBotMatch) {
         if (!options.byteHarborService) {
           sendJson(res, 503, { success: false, error: 'ByteHarbor integration is not configured.' });
