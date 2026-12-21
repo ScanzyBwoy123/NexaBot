@@ -257,7 +257,7 @@ function createCommands(options = {}) {
           '📋 *NexaBot Responsible Use*',
           'Use NexaBot lawfully and respectfully, and follow WhatsApp terms and group rules.',
           'Do not use automation to spam, harass, impersonate others or distribute harmful content.',
-          'Get appropriate permission before enabling automation or using group-wide mentions. Group-wide mentions require administrator permission and explicit confirmation.',
+          'Use group-wide mentions responsibly and only when relevant to the group.',
           'The operator may restrict features to protect users and the service. For support, use .support.'
         ].join('\n') });
         break;
@@ -332,10 +332,7 @@ function createCommands(options = {}) {
           if (!isGroup || !groupMetadata) {
             return { message: 'This command can only be used in a WhatsApp group.' };
           }
-          // Available to every user authorized for this deployed NexaBot instance.
-          if ((args[0] || '').toLowerCase() !== 'confirm') {
-            return { message: '⚠️ This mentions every group member. To confirm, send .tagall confirm [optional message].' };
-          }
+          // Execute immediately for every user authorized for this deployed NexaBot instance.
           const participants = Array.isArray(groupMetadata.participants) ? groupMetadata.participants : [];
           if (!participants.length) return { message: 'Group member information is unavailable.' };
           if (participants.length > 100) {
@@ -343,7 +340,7 @@ function createCommands(options = {}) {
           }
           const mentionable = participants.filter(participant => typeof participant.id === 'string' && participant.id.includes('@'));
           if (!mentionable.length) return { message: 'No mentionable group members were found.' };
-          const customText = args.slice(1).join(' ').trim();
+          const customText = args.join(' ').trim();
           const lines = mentionable.map(participant => {
             const number = participant.id.split('@')[0].split(':')[0];
             return `@${number}`;
