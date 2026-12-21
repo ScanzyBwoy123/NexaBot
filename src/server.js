@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { createNexaBot } = require('./index');
 const { createAccountService, normalizePhoneNumber } = require('./accounts');
 const { createSupabaseService } = require('./supabase-rest');
+const { verifyPaystackWebhook, initializePaystackCheckout, verifyPaystackTransaction } = require('./paystack');
 const { startWhatsApp, requestPairingCode } = require('./whatsapp');
 const { createSessionManager } = require('./session-manager');
 
@@ -171,6 +172,18 @@ function validateConfiguration(options = {}) {
   return { developerIds, deployerId, port };
 }
 
+
+async function readRawBody(req, maxBytes = 1024 * 1024) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error('Request body too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let body = '';
@@ -295,6 +308,151 @@ function createRequestHandler(options = {}) {
 
       if (req.method === 'GET' && route === '/health') {
         sendJson(res, 200, { success: true, status: 'online', service: 'NexaBot', authConfigured: Boolean(supabaseService) });
+        return;
+      }
+
+
+      if (req.method === 'GET' && route === '/billing/account') {
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        const accountId = url.searchParams.get('accountId');
+        const account = await supabaseService.getAccountForUser(accountId, user.id);
+        if (!account) {
+          sendJson(res, 404, { success: false, error: 'NexaBot account not found.' });
+          return;
+        }
+        sendJson(res, 200, {
+          success: true,
+          billing: {
+            email: user.email,
+            subscriptionStatus: account.subscription_status,
+            trialExpiresAt: account.trial_expires_at,
+            subscriptionExpiresAt: account.subscription_expires_at,
+            monthlyAmountPesewas: account.billing_monthly_amount_pesewas || null,
+            isLifetimeFree: Boolean(account.is_lifetime_free)
+          }
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/billing/initialize') {
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        if (!process.env.PAYSTACK_SECRET_KEY) {
+          sendJson(res, 503, { success: false, code: 'PAYSTACK_NOT_CONFIGURED', error: 'Payments are not enabled yet. Please try again later.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const account = await supabaseService.getAccountForUser(body.accountId, user.id);
+        if (!account) {
+          sendJson(res, 403, { success: false, error: 'You do not have access to this NexaBot account.' });
+          return;
+        }
+        if (account.is_lifetime_free) {
+          sendJson(res, 400, { success: false, error: 'This NexaBot account is lifetime-free.' });
+          return;
+        }
+        if (!user.email || !account.customer_email ||
+            String(user.email).toLowerCase() !== String(account.customer_email).toLowerCase()) {
+          sendJson(res, 403, { success: false, error: 'Your verified account email does not match the NexaBot billing email.' });
+          return;
+        }
+        const reference = 'NEXABOT_' + Date.now() + '_' + crypto.randomBytes(8).toString('hex');
+        const reserved = await supabaseService.reserveBillingTransaction(account.id, user.id, reference);
+        let checkout;
+        try {
+          checkout = await initializePaystackCheckout({
+            secretKey: process.env.PAYSTACK_SECRET_KEY,
+            email: reserved.email,
+            amountPesewas: reserved.amountPesewas,
+            reference,
+            callbackUrl: 'https://scanzybwoy123.github.io/NexaBot/?payment=return'
+          });
+          await supabaseService.setBillingCheckoutUrl(reference, checkout.authorization_url);
+        } catch (error) {
+          await supabaseService.failBillingTransaction(reference, { initializationError: error.message }).catch(() => {});
+          throw error;
+        }
+        sendJson(res, 200, {
+          success: true,
+          reference,
+          authorizationUrl: checkout.authorization_url,
+          amountPesewas: reserved.amountPesewas,
+          currency: 'GHS'
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && route === '/billing/verify') {
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        const reference = url.searchParams.get('reference') || '';
+        const transaction = await supabaseService.getBillingTransactionForUser(reference, user.id);
+        if (!transaction) {
+          sendJson(res, 404, { success: false, error: 'Payment reference not found for this account.' });
+          return;
+        }
+        const verified = await verifyPaystackTransaction({
+          secretKey: process.env.PAYSTACK_SECRET_KEY,
+          reference
+        });
+        if (verified.reference !== reference ||
+            Number(verified.amount) !== Number(transaction.amount_pesewas) ||
+            verified.currency !== 'GHS') {
+          sendJson(res, 409, { success: false, error: 'The payment details could not be matched safely.' });
+          return;
+        }
+        if (verified.status !== 'success') {
+          if (['failed', 'abandoned'].includes(verified.status)) {
+            await supabaseService.failBillingTransaction(reference, { status: verified.status });
+          }
+          sendJson(res, 202, { success: true, status: verified.status || 'pending' });
+          return;
+        }
+        const result = await supabaseService.completeBillingTransaction(reference, verified.id, {
+          status: verified.status, amount: verified.amount, currency: verified.currency,
+          paid_at: verified.paid_at, channel: verified.channel
+        });
+        sendJson(res, 200, { success: true, status: 'paid', subscription: result });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/billing/paystack/webhook') {
+        const rawBody = await readRawBody(req);
+        if (!verifyPaystackWebhook(rawBody, req.headers, {
+          secretKey: process.env.PAYSTACK_SECRET_KEY,
+          webhookSecret: process.env.PAYSTACK_WEBHOOK_SECRET
+        })) {
+          sendJson(res, 401, { success: false, error: 'Invalid Paystack webhook signature.' });
+          return;
+        }
+        let event;
+        try { event = JSON.parse(rawBody.toString('utf8')); }
+        catch {
+          sendJson(res, 400, { success: false, error: 'Invalid webhook payload.' });
+          return;
+        }
+        if (event.event !== 'charge.success') {
+          sendJson(res, 200, { success: true, ignored: true });
+          return;
+        }
+        const payment = event.data || {};
+        const transaction = await supabaseService.getBillingTransactionByReference(payment.reference);
+        if (!transaction) {
+          sendJson(res, 404, { success: false, error: 'Unknown NexaBot payment reference.' });
+          return;
+        }
+        if (payment.status !== 'success' ||
+            Number(payment.amount) !== Number(transaction.amount_pesewas) ||
+            payment.currency !== 'GHS') {
+          sendJson(res, 409, { success: false, error: 'Paystack payment details did not match the pending NexaBot transaction.' });
+          return;
+        }
+        await supabaseService.completeBillingTransaction(payment.reference, payment.id, {
+          status: payment.status, amount: payment.amount, currency: payment.currency,
+          paid_at: payment.paid_at, channel: payment.channel
+        });
+        sendJson(res, 200, { success: true, received: true });
         return;
       }
 
