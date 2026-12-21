@@ -426,7 +426,7 @@ function createRequestHandler(options = {}) {
           sendJson(res, 403, { success: false, error: 'You do not have access to this NexaBot account.' });
           return;
         }
-        if (account.account_status === 'suspended') {
+        if (account.account_status === 'disabled') {
           sendJson(res, 403, { success: false, error: 'This NexaBot account is suspended. Contact support.' });
           return;
         }
