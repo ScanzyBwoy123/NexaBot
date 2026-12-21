@@ -50,7 +50,7 @@ declare
   v_amount integer;
   v_email text;
 begin
-  if p_reference !~ '^[A-Za-z0-9.=:-]{12,100}$' then
+  if p_reference !~ '^[A-Za-z0-9_.=:-]{12,100}$' then
     raise exception 'Invalid payment reference';
   end if;
 
