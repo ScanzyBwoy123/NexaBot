@@ -51,7 +51,7 @@ function createByteHarborService(options = {}) {
   async function getCustomerBotForOwner(botId, ownerId) {
     if (!botId || !ownerId) return null;
     const query = new URLSearchParams({
-      select: 'id,owner_id,bot_name,whatsapp_number,status',
+      select: 'id,owner_id,bot_name,whatsapp_number,status,nexabot_account_id,trial_started_at,trial_expires_at',
       id: 'eq.' + botId,
       owner_id: 'eq.' + ownerId,
       limit: '1'
