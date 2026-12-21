@@ -71,6 +71,41 @@ function createAccountService(options = {}) {
     });
   }
 
+  // Creates or retrieves a local session identity for a trusted server-side
+  // integration. This method deliberately does not issue an access token.
+  async function registerIntegrationAccount(phoneInput, accountId) {
+    const phoneNumber = normalizePhoneNumber(phoneInput);
+    if (typeof accountId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) {
+      throw new Error('A valid integration account ID is required.');
+    }
+    return withLock(async () => {
+      const accounts = await readAccounts();
+      const byPhone = accounts.find(item => item.phoneNumber === phoneNumber);
+      const byId = accounts.find(item => item.id === accountId);
+
+      if (byPhone || byId) {
+        // Never adopt a legacy or unrelated account merely because its phone
+        // number or UUID matches. Idempotency is allowed only for the exact
+        // account previously created by this integration.
+        if (!byPhone || !byId || byPhone !== byId || byId.integration !== 'byteharbor') {
+          throw new Error('Phone number or account ID is already assigned to a different NexaBot account.');
+        }
+        return { created: false, account: { id: byId.id, phoneNumber: byId.phoneNumber, status: byId.status } };
+      }
+
+      const account = {
+        id: accountId,
+        phoneNumber,
+        status: 'pairing_pending',
+        integration: 'byteharbor',
+        createdAt: new Date().toISOString()
+      };
+      accounts.push(account);
+      await writeAccounts(accounts);
+      return { created: true, account: { id: account.id, phoneNumber: account.phoneNumber, status: account.status } };
+    });
+  }
+
   async function rotateAccountToken(accountId) {
     return withLock(async () => {
       const accounts = await readAccounts();
@@ -132,7 +167,7 @@ function createAccountService(options = {}) {
     });
   }
 
-  return { registerPendingAccount, rotateAccountToken, getAccount, verifyAccountToken, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
+  return { registerPendingAccount, registerIntegrationAccount, rotateAccountToken, getAccount, verifyAccountToken, getAccountForPhone, getAccountForUser, getAccountsForUser, getAccounts, seedLegacyAccount };
 }
 
 module.exports = { normalizePhoneNumber, createAccountService };

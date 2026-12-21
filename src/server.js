@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { createNexaBot } = require('./index');
 const { createAccountService, normalizePhoneNumber } = require('./accounts');
 const { createSupabaseService } = require('./supabase-rest');
+const { createByteHarborService } = require('./byteharbor-supabase-rest');
 const { startWhatsApp, requestPairingCode } = require('./whatsapp');
 const { createSessionManager } = require('./session-manager');
 
@@ -293,6 +294,183 @@ function createRequestHandler(options = {}) {
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname.replace(/\/+$/, '') || '/';
 
+      const byteHarborBotMatch = /^\/integrations\/byteharbor\/v1\/bots\/([0-9a-f-]{36})$/i.exec(route);
+
+      const byteHarborPairingMatch = /^\/integrations\/byteharbor\/v1\/bots\/([0-9a-f-]{36})\/(pairing\/start|pairing\/code)$/i.exec(route);
+      if (byteHarborPairingMatch && req.method === 'POST') {
+        if (!options.byteHarborService || !options.sessionManager ||
+            typeof options.createCommandEngine !== 'function') {
+          sendJson(res, 503, { success: false, error: 'ByteHarbor pairing service is unavailable.' });
+          return;
+        }
+        const user = await options.byteHarborService.verifyAccessToken(
+          /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1]
+        );
+        if (!user) {
+          sendJson(res, 401, { success: false, error: 'Sign in with a verified ByteHarbor email address.' });
+          return;
+        }
+        const bot = await options.byteHarborService.getCustomerBotForOwner(byteHarborPairingMatch[1], user.id);
+        if (!bot) {
+          sendJson(res, 404, { success: false, error: 'ByteHarbor bot not found for this account.' });
+          return;
+        }
+        if (!bot.whatsapp_number) {
+          sendJson(res, 400, { success: false, error: 'Add the WhatsApp number to this bot before pairing.' });
+          return;
+        }
+        const phoneNumber = normalizePhoneNumber(bot.whatsapp_number);
+        const secret = process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+        if (!secret || secret.length < 32) {
+          sendJson(res, 503, { success: false, error: 'Secure trial verification is not configured.' });
+          return;
+        }
+
+        if (byteHarborPairingMatch[2] === 'pairing/start') {
+          if (bot.nexabot_account_id && bot.nexabot_account_id !== bot.id) {
+            sendJson(res, 409, { success: false, error: 'This bot is already linked to another runtime account.' });
+            return;
+          }
+          const account = await accountService.registerIntegrationAccount(phoneNumber, bot.id);
+          const existingSession = options.sessionManager.getSession(account.account.id);
+          if (existingSession && ['connected', 'authenticated'].includes(existingSession.status)) {
+            const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+            if (!isByteHarborEntitled(bot, subscription)) {
+              await options.sessionManager.stopSession(account.account.id);
+              await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+              sendJson(res, 403, {
+                success: false,
+                error: 'This bot has no active trial or paid subscription. Renew access before reconnecting.'
+              });
+              return;
+            }
+          }
+          if (!existingSession) {
+            const commandEngine = options.createCommandEngine({ account: {
+              id: account.account.id,
+              phoneNumber: account.account.phoneNumber
+            } });
+            await options.sessionManager.startSession({
+              accountId: account.account.id,
+              phoneNumber: account.account.phoneNumber,
+              commandEngine,
+              onAuthenticated: async () => {
+                const phoneHash = crypto.createHmac('sha256', secret)
+                  .update(phoneNumber, 'utf8').digest('hex');
+                const result = await options.byteHarborService.confirmPairingAndClaimTrial({
+                  botId: bot.id,
+                  nexabotAccountId: account.account.id,
+                  verifiedPhone: phoneNumber,
+                  phoneHash
+                });
+                const outcome = Array.isArray(result) ? result[0] : result;
+                const trialActive = Boolean(
+                  outcome?.trial_activated ||
+                  (outcome?.trial_expires_at && Date.parse(outcome.trial_expires_at) > Date.now())
+                );
+                if (!trialActive) {
+                  const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+                  const paidUntil = Date.parse(subscription?.renewal_at || '');
+                  const paidActive = subscription?.status === 'active' &&
+                    (!subscription.renewal_at || (Number.isFinite(paidUntil) && paidUntil > Date.now()));
+                  if (!paidActive) {
+                    await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+                    console.warn('[ByteHarbor] Pairing completed but no trial or paid entitlement is available; session paused:', {
+                      botId: bot.id,
+                      reason: outcome?.reason || 'trial_not_activated'
+                    });
+                    return false;
+                  }
+                }
+                await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'connected');
+                console.info('[ByteHarbor] WhatsApp pairing confirmed:', {
+                  botId: bot.id,
+                  trialActivated: trialActive,
+                  reason: outcome?.reason || 'paid_subscription'
+                });
+                return true;
+              }
+            });
+          }
+          sendJson(res, 202, {
+            success: true,
+            accountId: account.account.id,
+            session: options.sessionManager.getSession(account.account.id)
+          });
+          return;
+        }
+
+        const session = options.sessionManager.getSession(bot.nexabot_account_id || bot.id);
+        const client = options.sessionManager.getClient(bot.nexabot_account_id || bot.id);
+        if (!session || !client || session.pairingReady === false) {
+          sendJson(res, 503, { success: false, error: 'Start pairing first; the WhatsApp session is not ready yet.' });
+          return;
+        }
+        const now = Date.now();
+        let attempt = pairingAttempts.get(phoneNumber);
+        if (attempt && now - attempt.startedAt >= pairingWindowMs) {
+          pairingAttempts.delete(phoneNumber);
+          attempt = null;
+        }
+        if (attempt && attempt.count >= maxPairingAttempts) {
+          const retry = Math.ceil((pairingWindowMs - (now - attempt.startedAt)) / 1000);
+          sendJson(res, 429, { success: false, error: 'Too many pairing requests. Try again later.' },
+            { 'Retry-After': String(retry) });
+          return;
+        }
+        if (attempt) attempt.count += 1;
+        else pairingAttempts.set(phoneNumber, { count: 1, startedAt: now });
+        const cooldownUntil = failedPairingCooldowns.get(phoneNumber);
+        if (cooldownUntil && now < cooldownUntil) {
+          sendJson(res, 429, { success: false, error: 'Pairing failed recently. Wait before trying again.' },
+            { 'Retry-After': String(Math.ceil((cooldownUntil - now) / 1000)) });
+          return;
+        }
+        try {
+          const code = await requestPairingCode(client, phoneNumber);
+          failedPairingCooldowns.delete(phoneNumber);
+          sendJson(res, 200, { success: true, code });
+        } catch (error) {
+          failedPairingCooldowns.set(phoneNumber, Date.now() + failedPairingCooldownMs);
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && byteHarborBotMatch) {
+        if (!options.byteHarborService) {
+          sendJson(res, 503, { success: false, error: 'ByteHarbor integration is not configured.' });
+          return;
+        }
+        const user = await options.byteHarborService.verifyAccessToken(
+          /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1]
+        );
+        if (!user) {
+          sendJson(res, 401, { success: false, error: 'Sign in with a verified ByteHarbor email address.' });
+          return;
+        }
+        const bot = await options.byteHarborService.getCustomerBotForOwner(byteHarborBotMatch[1], user.id);
+        if (!bot) {
+          sendJson(res, 404, { success: false, error: 'ByteHarbor bot not found for this account.' });
+          return;
+        }
+        const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+        sendJson(res, 200, {
+          success: true,
+          bot: {
+            id: bot.id,
+            name: bot.bot_name,
+            status: bot.status,
+            whatsappNumber: bot.whatsapp_number || null
+          },
+          subscription: subscription ? {
+            planName: subscription.plan_name,
+            status: subscription.status,
+            renewalAt: subscription.renewal_at || null
+          } : null
+        });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/health') {
         sendJson(res, 200, { success: true, status: 'online', service: 'NexaBot', authConfigured: Boolean(supabaseService) });
         return;
@@ -426,6 +604,103 @@ function createRequestHandler(options = {}) {
         }
         const rotated = await accountService.rotateAccountToken(account.id);
         sendJson(res, 200, { success: true, account: rotated.account, accessToken: rotated.accessToken });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/admin/accounts/main-token') {
+        const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!expectedSecret) {
+          sendJson(res, 503, { success: false, error: 'Account administration is not configured.' });
+          return;
+        }
+        if (!match || !matchesStorageDiagnosticSecret(match[1], expectedSecret)) {
+          sendJson(res, 401, { success: false, error: 'Unauthorized.' });
+          return;
+        }
+        const account = await accountService.getAccount('f7d2c2cb-ea19-42de-a2ed-1de467a65624');
+        if (!account || account.phoneNumber !== '233554279349') {
+          sendJson(res, 404, { success: false, error: 'The designated main account was not found.' });
+          return;
+        }
+        const rotated = await accountService.rotateAccountToken(account.id);
+        sendJson(res, 200, { success: true, account: rotated.account, accessToken: rotated.accessToken });
+        return;
+      }
+
+      async function requireMainAccountToken() {
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!match || typeof accountService.verifyAccountToken !== 'function' ||
+            !(await accountService.verifyAccountToken('f7d2c2cb-ea19-42de-a2ed-1de467a65624', match[1]))) {
+          sendJson(res, 401, { success: false, error: 'Main-account access token is invalid or expired.' });
+          return null;
+        }
+        const account = await accountService.getAccount('f7d2c2cb-ea19-42de-a2ed-1de467a65624');
+        if (!account || account.phoneNumber !== '233554279349') {
+          sendJson(res, 404, { success: false, error: 'The designated main account was not found.' });
+          return null;
+        }
+        return account;
+      }
+
+      if (req.method === 'GET' && route === '/session/main-status') {
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const session = options.sessionManager?.getSession(account.id) || null;
+        sendJson(res, 200, {
+          success: true,
+          session: session ? { ...session, pairingReady: Boolean(session.pairingReady) } :
+            { accountId: account.id, status: 'not_started', pairingReady: false },
+          phoneNumber: account.phoneNumber
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/session/main-start') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const existing = options.sessionManager.getSession(account.id);
+        if (existing) {
+          sendJson(res, 200, { success: true, session: existing });
+          return;
+        }
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const startPromise = options.sessionManager.startSession({
+          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine,
+          onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
+        });
+        startPromise.catch(error => console.error('[Main account] Background startup failed:', {
+          accountId: account.id, message: error?.message
+        }));
+        sendJson(res, 202, { success: true, session: options.sessionManager.getSession(account.id) || {
+          accountId: account.id, status: 'starting'
+        } });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/session/main-re-pair') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const session = await options.sessionManager.restartSession({
+          accountId: account.id,
+          phoneNumber: account.phoneNumber,
+          commandEngine,
+          resetAuth: true
+        });
+        sendJson(res, 202, { success: true, session });
         return;
       }
 
@@ -825,6 +1100,110 @@ async function restoreWhatsAppSessions({ supabaseService, accountService, sessio
   return { started, skipped };
 }
 
+function isByteHarborEntitled(bot, subscription, now = Date.now()) {
+  const trialExpiry = Date.parse(bot?.trial_expires_at || '');
+  if (Number.isFinite(trialExpiry) && trialExpiry > now) return true;
+  if (subscription?.status !== 'active') return false;
+  if (!subscription.renewal_at) return true;
+  const paidExpiry = Date.parse(subscription.renewal_at);
+  return Number.isFinite(paidExpiry) && paidExpiry > now;
+}
+
+async function restoreByteHarborSessions({
+  byteHarborService, accountService, sessionManager, createCommandEngine, authRootDir
+}) {
+  if (!byteHarborService || typeof byteHarborService.listMappedCustomerBots !== 'function') {
+    return { started: 0, skipped: 0 };
+  }
+  const bots = await byteHarborService.listMappedCustomerBots();
+  let started = 0;
+  let skipped = 0;
+
+  for (const bot of bots) {
+    const accountId = bot?.nexabot_account_id;
+    if (!bot?.id || !bot.owner_id || !accountId || !bot.whatsapp_number || !bot.paired_at) {
+      skipped++;
+      continue;
+    }
+    if (sessionManager.getSession(accountId)) continue;
+
+    const credentialsExist = await hasSavedWhatsAppCredentials(authRootDir, accountId);
+    if (!credentialsExist) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const subscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+      if (!isByteHarborEntitled(bot, subscription)) {
+        await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+        skipped++;
+        continue;
+      }
+
+      const registration = await accountService.registerIntegrationAccount(bot.whatsapp_number, accountId);
+      const localAccount = registration.account;
+      const commandEngine = createCommandEngine({ account: localAccount });
+      await sessionManager.startSession({
+        accountId,
+        phoneNumber: localAccount.phoneNumber,
+        commandEngine,
+        onAuthenticated: async () => {
+          // Re-read authoritative entitlement after Baileys has loaded and
+          // persisted the existing credentials. Never trust startup-time state.
+          const currentBot = await byteHarborService.getCustomerBotForOwner(bot.id, bot.owner_id);
+          const currentSubscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+          if (!isByteHarborEntitled(currentBot, currentSubscription)) {
+            await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+            return false;
+          }
+          await byteHarborService.updateCustomerBotStatus?.(bot.id, 'connected');
+          return true;
+        }
+      });
+      started++;
+    } catch (error) {
+      skipped++;
+      console.warn('[ByteHarbor] Could not restore mapped WhatsApp session; credentials were preserved:', {
+        botId: bot.id, accountId, message: error?.message
+      });
+    }
+  }
+
+  console.info('[ByteHarbor] Session recovery finished:', { started, skipped });
+  return { started, skipped };
+}
+
+async function reconcileByteHarborEntitlements({ byteHarborService, sessionManager }) {
+  if (!byteHarborService || typeof byteHarborService.listMappedCustomerBots !== 'function') {
+    return { checked: 0, stopped: 0 };
+  }
+  const bots = await byteHarborService.listMappedCustomerBots();
+  let checked = 0;
+  let stopped = 0;
+
+  for (const bot of bots) {
+    const accountId = bot?.nexabot_account_id;
+    if (!accountId || !bot.paired_at || !sessionManager.getSession(accountId)) continue;
+    checked++;
+    try {
+      const subscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+      if (isByteHarborEntitled(bot, subscription)) continue;
+      await sessionManager.stopSession(accountId);
+      await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+      stopped++;
+      console.info('[ByteHarbor] Session stopped because entitlement expired:', {
+        botId: bot.id, accountId
+      });
+    } catch (error) {
+      console.warn('[ByteHarbor] Entitlement reconciliation failed for one bot:', {
+        botId: bot.id, accountId, message: error?.message
+      });
+    }
+  }
+  return { checked, stopped };
+}
+
 function startServer(options = {}) {
   const config = validateConfiguration(options);
   const dataDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
@@ -834,6 +1213,8 @@ function startServer(options = {}) {
       ? createSupabaseService() : null
   );
   const usageRecorder = createUsageRecorder(supabaseService);
+  const byteHarborService = process.env.BYTEHARBOR_SUPABASE_URL && process.env.BYTEHARBOR_SUPABASE_SERVICE_ROLE_KEY
+    ? createByteHarborService() : null;
   const bot = createNexaBot({ developerIds: config.developerIds, deployerId: config.deployerId });
 
   const createCommandEngine = ({ account } = {}) => {
@@ -851,10 +1232,22 @@ function startServer(options = {}) {
     startWhatsApp: options.startWhatsApp || startWhatsApp,
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
-  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, usageRecorder, dataDir }));
+  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, byteHarborService, usageRecorder, dataDir }));
   server.on('close', () => { void usageRecorder.close(); });
 
   let expiryMonitor = null;
+  let byteHarborMonitor = null;
+  if (byteHarborService) {
+    const reconcile = () => reconcileByteHarborEntitlements({
+      byteHarborService, sessionManager
+    }).catch(error => {
+      console.warn('[ByteHarbor] Entitlement monitor failed:', error?.message);
+    });
+    byteHarborMonitor = setInterval(reconcile, 60 * 1000);
+    if (typeof byteHarborMonitor.unref === 'function') byteHarborMonitor.unref();
+    server.on('close', () => clearInterval(byteHarborMonitor));
+  }
+
   if (supabaseService && typeof supabaseService.listExpiredAccounts === 'function') {
     const suspendExpiredAccounts = async () => {
       const expiredAccounts = await supabaseService.listExpiredAccounts();
@@ -910,6 +1303,17 @@ function startServer(options = {}) {
       }).catch(error => {
         console.warn('[Session recovery] Startup recovery failed; existing credentials were preserved:', error.message);
       });
+      if (byteHarborService) {
+        restoreByteHarborSessions({
+          byteHarborService,
+          accountService,
+          sessionManager,
+          createCommandEngine,
+          authRootDir
+        }).catch(error => {
+          console.warn('[ByteHarbor] Startup recovery failed; existing credentials were preserved:', error.message);
+        });
+      }
     });
   }).catch(error => {
     console.error('NexaBot persistent storage check failed:', error.message);
@@ -928,4 +1332,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions };
+module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions, isByteHarborEntitled, restoreByteHarborSessions, reconcileByteHarborEntitlements };

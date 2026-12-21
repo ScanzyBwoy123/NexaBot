@@ -555,6 +555,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
   async function processMessage(message, isOutgoing = false) {
     if (!message || typeof message.body !== 'string' || !message.body.trim()) return;
+    if (typeof handlers.isSessionAuthorized === 'function' && !handlers.isSessionAuthorized()) return;
     if (isOutgoing && !message.fromMe) return;
     if (!isOutgoing && message.fromMe) return;
 
@@ -961,9 +962,9 @@ async function startWhatsApp(options = {}) {
   let resetAuthPending = options.resetAuth === true;
 
   function notifyAuthenticated() {
-    if (authenticatedNotified) return;
+    if (authenticatedNotified) return Promise.resolve(false);
     authenticatedNotified = true;
-    options.onAuthenticated?.();
+    return Promise.resolve(options.onAuthenticated?.());
   }
 
   const client = {
@@ -1016,20 +1017,61 @@ async function startWhatsApp(options = {}) {
     activeAuthState = socket.nexabotAuth;
     statusAdapter = createStatusClientAdapter(socket);
 
-    socket.ev.on('creds.update', credentials => {
-      void socket.nexabotAuth.saveCreds().catch(error => {
-        console.error('[WhatsApp] Could not persist Baileys credentials:', {
+    // Serialize credential writes. Pairing is confirmed only after Baileys marks
+    // the credentials registered AND the corresponding write has completed.
+    let credentialSaveQueue = Promise.resolve();
+    // Credentials loaded from disk are already persisted. This also ensures
+    // reconnects re-run the integration entitlement check after a process restart.
+    let registeredCredentialsPersisted = Boolean(socket.nexabotAuth.state?.creds?.registered);
+
+    function reportAuthenticatedAfterPersistence() {
+      if (!registeredCredentialsPersisted) return Promise.resolve(false);
+      return credentialSaveQueue.then(() => notifyAuthenticated()).catch(error => {
+        registeredCredentialsPersisted = false;
+        console.error('[WhatsApp] Authentication event withheld because credentials were not persisted:', {
           clientId,
           message: error?.message
         });
+        return false;
       });
-      if (credentials?.registered) notifyAuthenticated();
+    }
+
+    socket.ev.on('creds.update', credentials => {
+      credentialSaveQueue = credentialSaveQueue
+        .catch(() => {})
+        .then(() => socket.nexabotAuth.saveCreds());
+
+      if (credentials?.registered) {
+        registeredCredentialsPersisted = false;
+        void credentialSaveQueue.then(() => {
+          registeredCredentialsPersisted = true;
+          reportAuthenticatedAfterPersistence();
+        }).catch(error => {
+          console.error('[WhatsApp] Could not persist authenticated Baileys credentials:', {
+            clientId,
+            message: error?.message
+          });
+        });
+      } else {
+        void credentialSaveQueue.catch(error => {
+          console.error('[WhatsApp] Could not persist Baileys credentials:', {
+            clientId,
+            message: error?.message
+          });
+        });
+      }
     });
 
-    registerWhatsAppEvents(socket, { ...options, onAuthenticated: notifyAuthenticated });
+    registerWhatsAppEvents(socket, {
+      ...options,
+      onAuthenticated: reportAuthenticatedAfterPersistence
+    });
     registerMessageHandler(socket, commandEngine, {
       ...options,
-      onStatusMessage: raw => statusAdapter?.publish(raw)
+      onStatusMessage: raw => {
+        if (typeof options.isSessionAuthorized === 'function' && !options.isSessionAuthorized()) return;
+        statusAdapter?.publish(raw);
+      }
     });
 
     socket.ev.on('connection.update', update => {
