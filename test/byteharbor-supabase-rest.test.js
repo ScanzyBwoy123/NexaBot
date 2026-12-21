@@ -51,3 +51,50 @@ test('rejects unconfirmed users', async () => {
   });
   assert.equal(await service.verifyAccessToken('customer-access-token'), null);
 });
+
+
+test('lists only ByteHarbor bots mapped to NexaBot accounts', async () => {
+  let captured;
+  const service = createByteHarborService({
+    url: 'https://example.supabase.co',
+    serviceRoleKey: 'server-only-test-key',
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return response([{ id: 'bot-1', nexabot_account_id: '11111111-1111-4111-8111-111111111111' }]);
+    }
+  });
+  const bots = await service.listMappedCustomerBots();
+  assert.equal(bots.length, 1);
+  assert.match(captured.url, /nexabot_account_id=not.is.null/);
+  assert.equal(captured.init.headers['Accept-Profile'], 'public');
+});
+
+test('requires exactly one row to change when updating bot runtime status', async () => {
+  const botId = '11111111-1111-4111-8111-111111111111';
+  let captured;
+  const service = createByteHarborService({
+    url: 'https://example.supabase.co',
+    serviceRoleKey: 'server-only-test-key',
+    fetchImpl: async (url, init) => {
+      captured = { url, init };
+      return response([{ id: botId, status: 'connected' }]);
+    }
+  });
+  const row = await service.updateCustomerBotStatus(botId, 'connected');
+  assert.equal(row.status, 'connected');
+  assert.equal(captured.init.method, 'PATCH');
+  assert.equal(captured.init.headers.Prefer, 'return=representation');
+  assert.match(captured.init.headers['Content-Profile'], /public/);
+});
+
+test('fails closed when a ByteHarbor status update matches no bot', async () => {
+  const service = createByteHarborService({
+    url: 'https://example.supabase.co',
+    serviceRoleKey: 'server-only-test-key',
+    fetchImpl: async () => response([])
+  });
+  await assert.rejects(
+    service.updateCustomerBotStatus('11111111-1111-4111-8111-111111111111', 'connected'),
+    { message: 'ByteHarbor bot status was not updated.' }
+  );
+});
