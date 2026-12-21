@@ -88,10 +88,15 @@ function createByteHarborService(options = {}) {
       throw new Error('Invalid ByteHarbor bot status update.');
     }
     const query = new URLSearchParams({ id: 'eq.' + botId });
-    return request('/rest/v1/byteharbor_customer_bots?' + query.toString(), {
+    const rows = await request('/rest/v1/byteharbor_customer_bots?' + query.toString(), {
       method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
       body: JSON.stringify({ status, updated_at: new Date().toISOString() })
     });
+    if (!Array.isArray(rows) || rows.length !== 1 || rows[0].id !== botId) {
+      throw new Error('ByteHarbor bot status was not updated.');
+    }
+    return rows[0];
   }
 
   async function confirmPairingAndClaimTrial({ botId, nexabotAccountId, verifiedPhone, phoneHash }) {
