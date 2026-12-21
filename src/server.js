@@ -453,9 +453,69 @@ function createRequestHandler(options = {}) {
         if (!existing) {
           const legacyLocalAccount = await accountService.getAccountForPhone(phoneNumber);
           if (legacyLocalAccount) {
-            sendJson(res, 409, {
-              success: false,
-              error: 'This number has an existing NexaBot record. Secure account linking is required before it can be attached to a new email login.'
+            const allowedEmails = (process.env.NEXABOT_ADMIN_EMAILS || '')
+              .split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+            if (!allowedEmails.includes(String(user.email).toLowerCase())) {
+              sendJson(res, 403, {
+                success: false,
+                error: 'This existing NexaBot account can only be linked by a verified developer account.'
+              });
+              return;
+            }
+
+            const legacyRecord = {
+              id: legacyLocalAccount.id,
+              phone_e164: phoneNumber,
+              auth_user_id: user.id,
+              customer_email: user.email.toLowerCase(),
+              account_status: 'pairing_pending',
+              trial_started_at: null,
+              trial_expires_at: null,
+              is_lifetime_free: true,
+              subscription_status: 'free'
+            };
+
+            let linked;
+            try {
+              linked = await supabaseService.createAccount(legacyRecord);
+            } catch (error) {
+              if (error.status === 409 || error.code === '23505') {
+                linked = await supabaseService.getAccountByPhone(phoneNumber);
+              } else {
+                throw error;
+              }
+            }
+            if (!linked || linked.id !== legacyLocalAccount.id || linked.auth_user_id !== user.id) {
+              sendJson(res, 409, {
+                success: false,
+                error: 'The legacy account could not be safely linked. No WhatsApp credentials were changed.'
+              });
+              return;
+            }
+
+            if (typeof supabaseService.recordAdminEvent === 'function') {
+              try {
+                await supabaseService.recordAdminEvent({
+                  accountId: linked.id,
+                  type: 'legacy_account_linked',
+                  details: { email: user.email.toLowerCase(), phoneNumber }
+                });
+              } catch (error) {
+                console.warn('[Admin] Could not record legacy account link event:', error.message);
+              }
+            }
+
+            sendJson(res, 200, {
+              success: true,
+              existing: true,
+              account: {
+                id: legacyLocalAccount.id,
+                phoneNumber: legacyLocalAccount.phoneNumber,
+                status: legacyLocalAccount.status
+              },
+              isLifetimeFree: true,
+              subscriptionStatus: 'free',
+              trialExpiresAt: null
             });
             return;
           }
