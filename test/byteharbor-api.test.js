@@ -3,7 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { createRequestHandler } = require('../src/server');
+const {
+  createRequestHandler,
+  isByteHarborEntitled,
+  reconcileByteHarborEntitlements
+} = require('../src/server');
 
 const BOT_ID = '11111111-1111-4111-8111-111111111111';
 
@@ -175,4 +179,40 @@ test('ByteHarbor pairing start is owner-scoped and creates a tokenless integrati
     if (previousSecret === undefined) delete process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
     else process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = previousSecret;
   }
+});
+
+
+test('ByteHarbor entitlement accepts an unexpired trial or active paid subscription', () => {
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  assert.equal(isByteHarborEntitled({ trial_expires_at: '2026-12-22T12:00:00Z' }, null, now), true);
+  assert.equal(isByteHarborEntitled({ trial_expires_at: '2026-12-20T12:00:00Z' }, null, now), false);
+  assert.equal(isByteHarborEntitled({}, { status: 'active', renewal_at: '2026-12-22T12:00:00Z' }, now), true);
+  assert.equal(isByteHarborEntitled({}, { status: 'active', renewal_at: '2026-12-20T12:00:00Z' }, now), false);
+  assert.equal(isByteHarborEntitled({}, { status: 'active', renewal_at: null }, now), true);
+  assert.equal(isByteHarborEntitled({}, { status: 'cancelled', renewal_at: null }, now), false);
+});
+
+test('ByteHarbor entitlement reconciliation stops only mapped sessions without access', async () => {
+  const stopped = [];
+  const statusUpdates = [];
+  const result = await reconcileByteHarborEntitlements({
+    byteHarborService: {
+      listMappedCustomerBots: async () => [{
+        id: BOT_ID,
+        owner_id: 'customer-1',
+        nexabot_account_id: '22222222-2222-4222-8222-222222222222',
+        paired_at: '2026-12-21T10:00:00Z',
+        trial_expires_at: '2026-12-20T10:00:00Z'
+      }],
+      getSubscriptionForOwner: async () => ({ status: 'expired', renewal_at: null }),
+      updateCustomerBotStatus: async (botId, status) => statusUpdates.push([botId, status])
+    },
+    sessionManager: {
+      getSession: accountId => accountId === '22222222-2222-4222-8222-222222222222' ? {} : null,
+      stopSession: async accountId => { stopped.push(accountId); return true; }
+    }
+  });
+  assert.deepEqual(result, { checked: 1, stopped: 1 });
+  assert.deepEqual(stopped, ['22222222-2222-4222-8222-222222222222']);
+  assert.deepEqual(statusUpdates, [[BOT_ID, 'stopped']]);
 });
