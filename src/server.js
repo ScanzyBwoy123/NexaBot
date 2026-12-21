@@ -180,7 +180,8 @@ function readJsonBody(req, limit = 1024) {
     let settled = false;
     req.on('data', chunk => {
       if (oversized) return;
-      size += chunk.length;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buffer.length;
       if (size > limit) {
         oversized = true;
         chunks.length = 0;
@@ -189,7 +190,7 @@ function readJsonBody(req, limit = 1024) {
         // Continue draining the request so the server can return HTTP 413.
         return;
       }
-      chunks.push(chunk);
+      chunks.push(buffer);
     });
     req.on('end', () => {
       if (settled) return;
