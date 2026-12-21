@@ -57,6 +57,17 @@ function createSupabaseService(options = {}) {
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
+  async function getAccountsForUser(authUserId) {
+    const query = new URLSearchParams({
+      select: 'id,phone_e164,account_status,is_lifetime_free,subscription_status,trial_expires_at,subscription_expires_at',
+      auth_user_id: 'eq.' + authUserId,
+      order: 'created_at.desc',
+      limit: '20'
+    });
+    const rows = await request('/rest/v1/accounts?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
   async function getAccountForUser(accountId, authUserId) {
     const query = new URLSearchParams({
       select: 'id,phone_e164,auth_user_id,customer_email,billing_monthly_amount_pesewas,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
@@ -233,6 +244,7 @@ function createSupabaseService(options = {}) {
     verifyAccessToken,
     getAccountByPhone,
     getAccountForUser,
+    getAccountsForUser,
     createAccount,
     listExpiredAccounts,
     listAccounts,
