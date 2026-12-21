@@ -362,19 +362,21 @@ function createRequestHandler(options = {}) {
                   const paidActive = subscription?.status === 'active' &&
                     (!subscription.renewal_at || (Number.isFinite(paidUntil) && paidUntil > Date.now()));
                   if (!paidActive) {
-                    await options.sessionManager.stopSession(account.account.id);
+                    await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
                     console.warn('[ByteHarbor] Pairing completed but no trial or paid entitlement is available; session paused:', {
                       botId: bot.id,
                       reason: outcome?.reason || 'trial_not_activated'
                     });
-                    return;
+                    return false;
                   }
                 }
+                await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'connected');
                 console.info('[ByteHarbor] WhatsApp pairing confirmed:', {
                   botId: bot.id,
                   trialActivated: trialActive,
                   reason: outcome?.reason || 'paid_subscription'
                 });
+                return true;
               }
             });
           }
