@@ -555,6 +555,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
 
   async function processMessage(message, isOutgoing = false) {
     if (!message || typeof message.body !== 'string' || !message.body.trim()) return;
+    if (typeof handlers.isSessionAuthorized === 'function' && !handlers.isSessionAuthorized()) return;
     if (isOutgoing && !message.fromMe) return;
     if (!isOutgoing && message.fromMe) return;
 
@@ -961,9 +962,9 @@ async function startWhatsApp(options = {}) {
   let resetAuthPending = options.resetAuth === true;
 
   function notifyAuthenticated() {
-    if (authenticatedNotified) return;
+    if (authenticatedNotified) return Promise.resolve(false);
     authenticatedNotified = true;
-    options.onAuthenticated?.();
+    return Promise.resolve(options.onAuthenticated?.());
   }
 
   const client = {
@@ -1019,18 +1020,19 @@ async function startWhatsApp(options = {}) {
     // Serialize credential writes. Pairing is confirmed only after Baileys marks
     // the credentials registered AND the corresponding write has completed.
     let credentialSaveQueue = Promise.resolve();
-    let registeredCredentialsPersisted = false;
+    // Credentials loaded from disk are already persisted. This also ensures
+    // reconnects re-run the integration entitlement check after a process restart.
+    let registeredCredentialsPersisted = Boolean(socket.nexabotAuth.state?.creds?.registered);
 
     function reportAuthenticatedAfterPersistence() {
-      if (!registeredCredentialsPersisted) return;
-      void credentialSaveQueue.then(() => {
-        notifyAuthenticated();
-      }).catch(error => {
+      if (!registeredCredentialsPersisted) return Promise.resolve(false);
+      return credentialSaveQueue.then(() => notifyAuthenticated()).catch(error => {
         registeredCredentialsPersisted = false;
         console.error('[WhatsApp] Authentication event withheld because credentials were not persisted:', {
           clientId,
           message: error?.message
         });
+        return false;
       });
     }
 
