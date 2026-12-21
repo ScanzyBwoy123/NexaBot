@@ -703,17 +703,16 @@ function createRequestHandler(options = {}) {
           onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
         };
 
-        // Only the designated main account may retry a failed session through
-        // this route. Reuse its existing credentials; never reset auth here.
-        const isMainAccount = account.id === 'f7d2c2cb-ea19-42de-a2ed-1de467a65624';
-        if (existing && isMainAccount && ['auth_failed', 'disconnected'].includes(existing.status)) {
-          const retryPromise = options.sessionManager.restartSession(sessionOptions);
-          retryPromise.catch(error => console.error('[Session] Main account safe retry failed:', {
-            accountId: account.id, message: error?.message
-          }));
-          sendJson(res, 202, { success: true, retrying: true, session: {
-            accountId: account.id, status: 'starting', credentialsReset: false
-          } });
+        // The main account uses the same fresh re-pair flow as the working test account.
+        // startWhatsApp backs up existing auth files before preparing a new pairing session.
+        const isMainAccount = account.id === 'f7d2c2cb-ea19-42de-a2ed-1de467a65624' &&
+          account.phoneNumber === '233554279349';
+        if (isMainAccount) {
+          const session = await options.sessionManager.restartSession({
+            ...sessionOptions,
+            resetAuth: true
+          });
+          sendJson(res, 202, { success: true, rePairing: true, session });
           return;
         }
         if (existing) {
@@ -727,8 +726,6 @@ function createRequestHandler(options = {}) {
         sendJson(res, 202, { success: true, session: options.sessionManager.getSession(account.id) || {
           accountId: account.id, status: 'starting'
         } });
-        return;
-      }
 
       if (req.method === 'POST' && route === '/session/re-pair') {
         if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
