@@ -116,3 +116,62 @@ test('ByteHarbor bot endpoint returns only the owned bot and active subscription
     renewalAt: '2027-01-21T00:00:00Z'
   });
 });
+
+
+test('ByteHarbor pairing start is owner-scoped and creates a tokenless integration session', async () => {
+  const previousSecret = process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+  process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = 'test-secret-with-at-least-32-characters';
+  let registered;
+  let started;
+  let authenticated;
+  const accountService = {
+    registerIntegrationAccount: async (phone, id) => {
+      registered = { phone, id };
+      return { created: true, account: { id, phoneNumber: phone, status: 'pairing_pending' } };
+    }
+  };
+  const sessionManager = {
+    getSession: () => null,
+    startSession: async options => {
+      started = options;
+      return { accountId: options.accountId, status: 'waiting_for_pairing' };
+    }
+  };
+  const service = makeService({
+    getCustomerBotForOwner: async (id, ownerId) => ({
+      id, owner_id: ownerId, bot_name: 'My Bot', whatsapp_number: '0201234567'
+    })
+  });
+  const handler = createRequestHandler({
+    byteHarborService: service,
+    accountService,
+    sessionManager,
+    createCommandEngine: () => ({ handle() {} })
+  });
+  try {
+    const { response, data } = await invoke(handler, makeRequest({
+      method: 'POST',
+      url: '/integrations/byteharbor/v1/bots/' + BOT_ID + '/pairing/start',
+      authorization: 'Bearer valid-token'
+    }));
+    assert.equal(response.statusCode, 202);
+    assert.equal(data.success, true);
+    assert.deepEqual(registered, { phone: '233201234567', id: BOT_ID });
+    assert.equal(started.accountId, BOT_ID);
+    assert.equal(typeof started.onAuthenticated, 'function');
+    let confirmation;
+    service.confirmPairingAndClaimTrial = async value => {
+      confirmation = value;
+      return [{ trial_activated: true, trial_expires_at: '2027-01-01T00:00:00Z', reason: 'trial_activated' }];
+    };
+    service.getSubscriptionForOwner = async () => null;
+    await started.onAuthenticated();
+    assert.equal(confirmation.botId, BOT_ID);
+    assert.equal(confirmation.nexabotAccountId, BOT_ID);
+    assert.equal(confirmation.verifiedPhone, '233201234567');
+    assert.match(confirmation.phoneHash, /^[a-f0-9]{64}$/);
+  } finally {
+    if (previousSecret === undefined) delete process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+    else process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = previousSecret;
+  }
+});
