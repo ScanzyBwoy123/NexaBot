@@ -1088,6 +1088,79 @@ async function restoreWhatsAppSessions({ supabaseService, accountService, sessio
   return { started, skipped };
 }
 
+function isByteHarborEntitled(bot, subscription, now = Date.now()) {
+  const trialExpiry = Date.parse(bot?.trial_expires_at || '');
+  if (Number.isFinite(trialExpiry) && trialExpiry > now) return true;
+  if (subscription?.status !== 'active') return false;
+  if (!subscription.renewal_at) return true;
+  const paidExpiry = Date.parse(subscription.renewal_at);
+  return Number.isFinite(paidExpiry) && paidExpiry > now;
+}
+
+async function restoreByteHarborSessions({
+  byteHarborService, accountService, sessionManager, createCommandEngine, authRootDir
+}) {
+  if (!byteHarborService || typeof byteHarborService.listMappedCustomerBots !== 'function') {
+    return { started: 0, skipped: 0 };
+  }
+  const bots = await byteHarborService.listMappedCustomerBots();
+  let started = 0;
+  let skipped = 0;
+
+  for (const bot of bots) {
+    const accountId = bot?.nexabot_account_id;
+    if (!bot?.id || !bot.owner_id || !accountId || !bot.whatsapp_number || !bot.paired_at) {
+      skipped++;
+      continue;
+    }
+    if (sessionManager.getSession(accountId)) continue;
+
+    const credentialsExist = await hasSavedWhatsAppCredentials(authRootDir, accountId);
+    if (!credentialsExist) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const subscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+      if (!isByteHarborEntitled(bot, subscription)) {
+        await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+        skipped++;
+        continue;
+      }
+
+      const localAccount = await accountService.registerIntegrationAccount(bot.whatsapp_number, accountId);
+      const commandEngine = createCommandEngine({ account: localAccount });
+      await sessionManager.startSession({
+        accountId,
+        phoneNumber: localAccount.phoneNumber,
+        commandEngine,
+        onAuthenticated: async () => {
+          // Re-read authoritative entitlement after Baileys has loaded and
+          // persisted the existing credentials. Never trust startup-time state.
+          const currentBot = await byteHarborService.getCustomerBotForOwner(bot.id, bot.owner_id);
+          const currentSubscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+          if (!isByteHarborEntitled(currentBot, currentSubscription)) {
+            await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+            return false;
+          }
+          await byteHarborService.updateCustomerBotStatus?.(bot.id, 'connected');
+          return true;
+        }
+      });
+      started++;
+    } catch (error) {
+      skipped++;
+      console.warn('[ByteHarbor] Could not restore mapped WhatsApp session; credentials were preserved:', {
+        botId: bot.id, accountId, message: error?.message
+      });
+    }
+  }
+
+  console.info('[ByteHarbor] Session recovery finished:', { started, skipped });
+  return { started, skipped };
+}
+
 function startServer(options = {}) {
   const config = validateConfiguration(options);
   const dataDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
@@ -1175,6 +1248,17 @@ function startServer(options = {}) {
       }).catch(error => {
         console.warn('[Session recovery] Startup recovery failed; existing credentials were preserved:', error.message);
       });
+      if (byteHarborService) {
+        restoreByteHarborSessions({
+          byteHarborService,
+          accountService,
+          sessionManager,
+          createCommandEngine,
+          authRootDir
+        }).catch(error => {
+          console.warn('[ByteHarbor] Startup recovery failed; existing credentials were preserved:', error.message);
+        });
+      }
     });
   }).catch(error => {
     console.error('NexaBot persistent storage check failed:', error.message);
@@ -1193,4 +1277,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions };
+module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions, isByteHarborEntitled, restoreByteHarborSessions };
