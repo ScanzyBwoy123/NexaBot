@@ -13,7 +13,7 @@ create table if not exists nexabot.billing_transactions (
   currency text not null default 'GHS' check (currency = 'GHS'),
   status text not null default 'pending' check (status in ('pending','paid','failed')),
   checkout_url text,
-  provider_transaction_id bigint,
+  provider_transaction_id numeric(20,0),
   provider_payload jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   expires_at timestamptz not null default (now() + interval '30 minutes'),
@@ -107,7 +107,7 @@ $$;
 
 create or replace function nexabot.complete_billing_transaction(
   p_reference text,
-  p_provider_transaction_id bigint,
+  p_provider_transaction_id numeric(20,0),
   p_provider_payload jsonb
 ) returns jsonb
 language plpgsql
