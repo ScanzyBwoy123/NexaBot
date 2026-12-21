@@ -185,6 +185,50 @@ test('ByteHarbor pairing start is owner-scoped and creates a tokenless integrati
 });
 
 
+test('ByteHarbor pairing start stops an existing connected session when entitlement has expired', async () => {
+  const previousSecret = process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+  process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = 'test-secret-with-at-least-32-characters';
+  const stopped = [];
+  const statusUpdates = [];
+  let started = false;
+  const handler = createRequestHandler({
+    byteHarborService: makeService({
+      getCustomerBotForOwner: async (id, ownerId) => ({
+        id, owner_id: ownerId, whatsapp_number: '233201234567',
+        trial_expires_at: '2026-12-20T00:00:00Z'
+      }),
+      getSubscriptionForOwner: async () => null,
+      updateCustomerBotStatus: async (id, status) => statusUpdates.push([id, status])
+    }),
+    accountService: {
+      registerIntegrationAccount: async (phone, id) => ({
+        account: { id, phoneNumber: phone }
+      })
+    },
+    sessionManager: {
+      getSession: () => ({ status: 'connected' }),
+      stopSession: async id => { stopped.push(id); },
+      startSession: async () => { started = true; }
+    },
+    createCommandEngine: () => ({})
+  });
+  try {
+    const { response, data } = await invoke(handler, makeRequest({
+      method: 'POST',
+      url: '/integrations/byteharbor/v1/bots/' + BOT_ID + '/pairing/start',
+      authorization: 'Bearer valid-token'
+    }));
+    assert.equal(response.statusCode, 403);
+    assert.equal(data.success, false);
+    assert.deepEqual(stopped, [BOT_ID]);
+    assert.deepEqual(statusUpdates, [[BOT_ID, 'stopped']]);
+    assert.equal(started, false);
+  } finally {
+    if (previousSecret === undefined) delete process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
+    else process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = previousSecret;
+  }
+});
+
 test('ByteHarbor entitlement accepts an unexpired trial or active paid subscription', () => {
   const now = Date.parse('2026-12-21T12:00:00Z');
   assert.equal(isByteHarborEntitled({ trial_expires_at: '2026-12-22T12:00:00Z' }, null, now), true);
