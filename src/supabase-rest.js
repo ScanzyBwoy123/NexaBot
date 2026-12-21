@@ -59,7 +59,7 @@ function createSupabaseService(options = {}) {
 
   async function getAccountForUser(accountId, authUserId) {
     const query = new URLSearchParams({
-      select: 'id,phone_e164,auth_user_id,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      select: 'id,phone_e164,auth_user_id,customer_email,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at,billing_monthly_amount_pesewas',
       id: 'eq.' + accountId,
       auth_user_id: 'eq.' + authUserId,
       limit: '1'
