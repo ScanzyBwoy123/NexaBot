@@ -1,8 +1,8 @@
 'use strict';
 
 function createByteHarborService(options = {}) {
-  const baseUrl = String(options.url || process.env.SUPABASE_URL || '').replace(/\/$/, '');
-  const serviceKey = options.serviceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const baseUrl = String(options.url || process.env.BYTEHARBOR_SUPABASE_URL || '').replace(/\/$/, '');
+  const serviceKey = options.serviceRoleKey || process.env.BYTEHARBOR_SUPABASE_SERVICE_ROLE_KEY;
   const fetchImpl = options.fetchImpl || globalThis.fetch;
 
   if (!baseUrl || !serviceKey || typeof fetchImpl !== 'function') {
