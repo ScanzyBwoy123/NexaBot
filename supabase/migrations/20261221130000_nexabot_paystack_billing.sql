@@ -70,7 +70,7 @@ begin
 
   v_amount := v_account.billing_monthly_amount_pesewas;
   if v_amount is null then
-    select case when count(*) < 60 then 3000 else 6000 end
+    select case when count(distinct account_id) < 60 then 3000 else 6000 end
       into v_amount
       from nexabot.billing_transactions
       where amount_pesewas = 3000
