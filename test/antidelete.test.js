@@ -140,7 +140,7 @@ test('disabled antidelete does not retain or forward deleted messages', async ()
   }
 });
 
-test('antidelete skips revoked messages when sender name is unavailable', async () => {
+test('antidelete forwards revoked messages when sender name is unavailable', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-no-name-'));
   const settingsFile = path.join(directory, 'settings.json');
   updateAntideleteSettings(settingsFile, { enabled: true });
@@ -154,6 +154,9 @@ test('antidelete skips revoked messages when sender name is unavailable', async 
     events.emit('messages.upsert', { type: 'notify', messages: [{ key: originalKey, message: { conversation: 'Do not forward without identity' } }] });
     events.emit('messages.update', [{ key: originalKey, update: { message: { protocolMessage: { type: 0, key: originalKey } } } }]);
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(sent.length, 0);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].jid, '233241234567@s.whatsapp.net');
+    assert.match(sent[0].payload.text, /Unknown sender/);
+    assert.match(sent[0].payload.text, /Do not forward without identity/);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
