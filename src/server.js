@@ -4,6 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const { verifyPaystackWebhookSignature, verifyPaystackTransaction } = require('./paystack');
 const { createNexaBot } = require('./index');
 const { createAccountService, normalizePhoneNumber } = require('./accounts');
 const { createSupabaseService } = require('./supabase-rest');
@@ -207,56 +208,6 @@ function readRawBody(req, limit = 65536) {
   });
 }
 
-function safeHexEqual(expected, received) {
-  if (typeof received !== 'string' || !/^[a-f0-9]{128}$/i.test(received)) return false;
-  const actual = Buffer.from(received, 'hex');
-  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
-}
-
-function verifyPaystackWebhookSignature(rawBody, headers, secret, webhookSecret) {
-  const modern = headers['paystack-signature'];
-  if (modern && webhookSecret) {
-    const parts = String(modern).split(',');
-    const timestampPart = parts.find(part => part.trim().startsWith('t='));
-    const timestamp = timestampPart ? Number(timestampPart.trim().slice(2)) : NaN;
-    if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
-    const expected = crypto.createHmac('sha512', webhookSecret)
-      .update(String(timestamp) + '.').update(rawBody).digest();
-    for (const part of parts) {
-      const value = part.trim();
-      if (!value.startsWith('v1=')) continue;
-      const signatureValue = value.slice(3);
-      const colon = signatureValue.indexOf(':');
-      const signature = colon >= 0 ? signatureValue.slice(colon + 1) : signatureValue;
-      if (safeHexEqual(expected, signature)) return true;
-    }
-    return false;
-  }
-  const legacy = headers['x-paystack-signature'];
-  if (!secret || !legacy) return false;
-  const expected = crypto.createHmac('sha512', secret).update(rawBody).digest();
-  return safeHexEqual(expected, String(legacy));
-}
-
-async function verifyPaystackTransaction(reference, expectedTransaction, secret) {
-  const response = await fetch('https://api.paystack.co/transaction/verify/' + encodeURIComponent(reference), {
-    method: 'GET',
-    headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' }
-  });
-  const result = await response.json().catch(() => null);
-  const payment = result?.data;
-  if (!response.ok || result?.status !== true || !payment) {
-    throw new Error('Paystack could not verify this payment.');
-  }
-  if (payment.status !== 'success' ||
-      payment.reference !== reference ||
-      Number(payment.amount) !== Number(expectedTransaction.amount_pesewas) ||
-      String(payment.currency).toUpperCase() !== 'GHS') {
-    throw new Error('Payment details do not match the NexaBot invoice.');
-  }
-  return payment;
-}
-
 async function getAccountStorageBytes(storageRoot, accountId) {
   if (typeof accountId !== 'string' || !/^[0-9a-f-]{36}$/i.test(accountId)) return 0;
   const accountRoot = path.resolve(storageRoot, accountId);
@@ -373,7 +324,7 @@ function createRequestHandler(options = {}) {
           return;
         }
         const rawBody = await readRawBody(req);
-        if (!verifyPaystackWebhookSignature(rawBody, req.headers, secret, webhookSecret)) {
+        if (!verifyPaystackWebhookSignature(rawBody, req.headers, secret)) {
           sendJson(res, 401, { success: false, error: 'Invalid payment webhook signature.' });
           return;
         }
@@ -665,6 +616,18 @@ function createRequestHandler(options = {}) {
         }
         const rotated = await accountService.rotateAccountToken(account.id);
         sendJson(res, 200, { success: true, account: rotated.account, accessToken: rotated.accessToken });
+        return;
+      }
+
+      if (req.method === 'GET' && route === '/accounts/me') {
+        const user = await getAuthenticatedUser();
+        if (!user) return;
+        if (!supabaseService || typeof supabaseService.getAccountsForUser !== 'function') {
+          sendJson(res, 503, { success: false, error: 'Account lookup is temporarily unavailable.' });
+          return;
+        }
+        const accounts = await supabaseService.getAccountsForUser(user.id);
+        sendJson(res, 200, { success: true, accounts });
         return;
       }
 
