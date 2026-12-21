@@ -35,15 +35,20 @@ function createSessionManager(options = {}) {
       throw new Error('Session already exists.');
     }
 
+    const requiresAuthDecision = typeof options.onAuthenticated === 'function';
     const session = {
-  accountId,
-  client: null,
-  startPromise: null,
-  status: 'starting',
-    createdAt: new Date().toISOString(),
-  stopping: false,
-  pairingQr: null
-};
+      accountId,
+      client: null,
+      startPromise: null,
+      status: 'starting',
+      createdAt: new Date().toISOString(),
+      stopping: false,
+      pairingQr: null,
+      requiresAuthDecision,
+      integrationAuthorized: !requiresAuthDecision,
+      readyObserved: false,
+      authDecisionPromise: null
+    };
 
     sessions.set(accountId, session);
 
@@ -53,6 +58,7 @@ function createSessionManager(options = {}) {
         clientId: `nexabot-${accountId}`,
         authDir: path.join(authRootDir, accountId),
         resetAuth: options.resetAuth === true,
+        isSessionAuthorized: () => !session.stopping && session.integrationAuthorized,
 
         onQR: qr => {
           if (!session.stopping) {
@@ -68,22 +74,53 @@ function createSessionManager(options = {}) {
         },
 
         onAuthenticated: () => {
-          if (!session.stopping) {
-            session.pairingQr = null;
+          if (session.stopping) return;
+          session.pairingQr = null;
+          if (!session.requiresAuthDecision) {
             session.status = 'authenticated';
-            if (typeof options.onAuthenticated === 'function') {
-              Promise.resolve(options.onAuthenticated()).catch(error => {
-                console.error('[Session] Authenticated callback failed:', { accountId, message: error?.message });
-                session.status = 'integration_error';
-              });
-            }
+            return;
           }
+          if (session.authDecisionPromise) return session.authDecisionPromise;
+
+          session.status = 'checking_entitlement';
+          session.authDecisionPromise = Promise.resolve()
+            .then(() => options.onAuthenticated())
+            .then(authorized => {
+              if (session.stopping) return false;
+              if (authorized === false) {
+                session.status = 'entitlement_required';
+                void stopSession(accountId).catch(error => {
+                  console.error('[Session] Could not stop an unentitled session:', {
+                    accountId, message: error?.message
+                  });
+                });
+                return false;
+              }
+              session.integrationAuthorized = true;
+              if (session.readyObserved) session.status = 'connected';
+              return true;
+            })
+            .catch(error => {
+              console.error('[Session] Authenticated callback failed:', { accountId, message: error?.message });
+              session.status = 'integration_error';
+              void stopSession(accountId).catch(stopError => {
+                console.error('[Session] Could not stop a session after entitlement verification failed:', {
+                  accountId, message: stopError?.message
+                });
+              });
+              return false;
+            });
+          return session.authDecisionPromise;
         },
 
         onReady: () => {
-          if (!session.stopping) {
-            session.pairingQr = null;
+          if (session.stopping) return;
+          session.pairingQr = null;
+          session.readyObserved = true;
+          if (!session.requiresAuthDecision || session.integrationAuthorized) {
             session.status = 'connected';
+          } else {
+            session.status = 'checking_entitlement';
           }
         },
 
