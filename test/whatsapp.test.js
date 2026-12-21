@@ -1735,3 +1735,24 @@ test('NexaBot anti-delete recovers revokes from all WA-AutoBot Baileys event pat
   }
   assert.ok(sent.every(([, payload]) => !payload.text.includes('233554279349')));
 });
+
+
+test('NexaBot marks the Baileys companion unavailable after every open connection', async () => {
+  const { EventEmitter } = require('node:events');
+  const { registerWhatsAppEvents } = require('../src/whatsapp');
+  const client = { ev: new EventEmitter(), presenceUpdates: [], async sendPresenceUpdate(value) {
+    this.presenceUpdates.push(value);
+  } };
+
+  registerWhatsAppEvents(client);
+  client.ev.emit('connection.update', { connection: 'open' });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(client.presenceUpdates, ['unavailable']);
+
+  client.ev.emit('connection.update', { connection: 'close' });
+  client.ev.emit('connection.update', { connection: 'open' });
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.deepEqual(client.presenceUpdates, ['unavailable', 'unavailable']);
+});
