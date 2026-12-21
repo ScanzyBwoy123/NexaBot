@@ -903,7 +903,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       `👤 *Sender:* ${senderLabel}`,
       `💬 *Chat:* ${groupName}`,
       `🕒 *Deleted:* ${deletedAt}`
-    ].join('\\n');
+    ].join('\n');
     const deployerJid = `${deployerNumber}@s.whatsapp.net`;
     const content = unwrapMessageContent(original.message);
     const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
@@ -916,7 +916,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         const originalCaption = source.caption || '';
         const payload = {
           [field]: buffer,
-          caption: [header, '', originalCaption ? `📝 *Caption:* ${originalCaption}` : '📎 *Recovered attachment*'].join('\\n')
+          caption: [header, '', originalCaption ? `📝 *Caption:* ${originalCaption}` : '📎 *Recovered attachment*'].join('\n')
         };
         if (source.mimetype) payload.mimetype = source.mimetype;
         if (source.fileName) payload.fileName = source.fileName;
