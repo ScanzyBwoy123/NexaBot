@@ -352,10 +352,28 @@ function createRequestHandler(options = {}) {
                   phoneHash
                 });
                 const outcome = Array.isArray(result) ? result[0] : result;
+                const trialActive = Boolean(
+                  outcome?.trial_activated ||
+                  (outcome?.trial_expires_at && Date.parse(outcome.trial_expires_at) > Date.now())
+                );
+                if (!trialActive) {
+                  const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+                  const paidUntil = Date.parse(subscription?.renewal_at || '');
+                  const paidActive = subscription?.status === 'active' &&
+                    (!subscription.renewal_at || (Number.isFinite(paidUntil) && paidUntil > Date.now()));
+                  if (!paidActive) {
+                    await options.sessionManager.stopSession(account.account.id);
+                    console.warn('[ByteHarbor] Pairing completed but no trial or paid entitlement is available; session paused:', {
+                      botId: bot.id,
+                      reason: outcome?.reason || 'trial_not_activated'
+                    });
+                    return;
+                  }
+                }
                 console.info('[ByteHarbor] WhatsApp pairing confirmed:', {
                   botId: bot.id,
-                  trialActivated: Boolean(outcome?.trial_activated),
-                  reason: outcome?.reason || 'unknown'
+                  trialActivated: trialActive,
+                  reason: outcome?.reason || 'paid_subscription'
                 });
               }
             });
