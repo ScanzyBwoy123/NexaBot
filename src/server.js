@@ -294,6 +294,42 @@ function createRequestHandler(options = {}) {
       const url = new URL(req.url, 'http://localhost');
       const route = url.pathname.replace(/\/+$/, '') || '/';
 
+      const byteHarborBotMatch = /^\/integrations\/byteharbor\/v1\/bots\/([0-9a-f-]{36})$/i.exec(route);
+      if (req.method === 'GET' && byteHarborBotMatch) {
+        if (!options.byteHarborService) {
+          sendJson(res, 503, { success: false, error: 'ByteHarbor integration is not configured.' });
+          return;
+        }
+        const user = await options.byteHarborService.verifyAccessToken(
+          /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1]
+        );
+        if (!user) {
+          sendJson(res, 401, { success: false, error: 'Sign in with a verified ByteHarbor email address.' });
+          return;
+        }
+        const bot = await options.byteHarborService.getCustomerBotForOwner(byteHarborBotMatch[1], user.id);
+        if (!bot) {
+          sendJson(res, 404, { success: false, error: 'ByteHarbor bot not found for this account.' });
+          return;
+        }
+        const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+        sendJson(res, 200, {
+          success: true,
+          bot: {
+            id: bot.id,
+            name: bot.bot_name,
+            status: bot.status,
+            whatsappNumber: bot.whatsapp_number || null
+          },
+          subscription: subscription ? {
+            planName: subscription.plan_name,
+            status: subscription.status,
+            renewalAt: subscription.renewal_at || null
+          } : null
+        });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/health') {
         sendJson(res, 200, { success: true, status: 'online', service: 'NexaBot', authConfigured: Boolean(supabaseService) });
         return;
@@ -835,6 +871,8 @@ function startServer(options = {}) {
       ? createSupabaseService() : null
   );
   const usageRecorder = createUsageRecorder(supabaseService);
+  const byteHarborService = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+    ? createByteHarborService() : null;
   const bot = createNexaBot({ developerIds: config.developerIds, deployerId: config.deployerId });
 
   const createCommandEngine = ({ account } = {}) => {
@@ -852,7 +890,7 @@ function startServer(options = {}) {
     startWhatsApp: options.startWhatsApp || startWhatsApp,
     authRootDir: process.env.NEXABOT_AUTH_DIR || dataDir
   });
-  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, usageRecorder, dataDir }));
+  const server = http.createServer(createRequestHandler({ sessionManager, accountService, createCommandEngine, supabaseService, byteHarborService, usageRecorder, dataDir }));
   server.on('close', () => { void usageRecorder.close(); });
 
   let expiryMonitor = null;
