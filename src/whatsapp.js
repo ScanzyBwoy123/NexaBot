@@ -947,8 +947,11 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     ].find(value => typeof value === 'string' && value.trim())?.trim() || '';
     // A real WhatsApp mention requires both an @number text token and its JID.
     const senderMentionJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : '';
+    // Keep the @ token in WhatsApp's native number-based mention format.
+    // WhatsApp can render the saved contact name for this JID; if no name is
+    // known, the same token still exposes the sender's WhatsApp number.
     const senderLabel = senderNumber
-      ? `@${senderNumber}${senderName ? ` (${senderName})` : ''}`
+      ? `@${senderNumber}`
       : (senderName ? `@${senderName}` : 'Sender identity unavailable');
     const mentionOptions = senderMentionJid ? { mentions: [senderMentionJid] } : {};
     const deletedAt = new Date().toLocaleString('en-GB', {
