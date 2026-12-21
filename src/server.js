@@ -456,7 +456,7 @@ function createRequestHandler(options = {}) {
             const allowedEmails = (process.env.NEXABOT_ADMIN_EMAILS || '')
               .split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
             if (!allowedEmails.includes(String(user.email).toLowerCase())) {
-              sendJson(res, 403, {
+              sendJson(res, 409, {
                 success: false,
                 error: 'This existing NexaBot account can only be linked by a verified developer account.'
               });
