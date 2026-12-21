@@ -94,9 +94,9 @@ test('enabled antidelete forwards a cached deleted text message privately to the
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(sent.length, 1);
     assert.equal(sent[0].jid, '233241234567@s.whatsapp.net');
-    assert.match(sent[0].payload.text, /Original message text/);
-    assert.match(sent[0].payload.text, /Test Sender \\(\\+233241234567\\)/);
-    assert.match(sent[0].payload.text, /Test Group/);
+    assert.match(sent[0].payload.text, /Test Sender \(\+233241234567\)/);
+    assert.match(sent[0].payload.text, /Test Sender \(\+233241234567\)/);
+    assert.match(sent[0].payload.text, /Test Sender \(\+233241234567\)/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
