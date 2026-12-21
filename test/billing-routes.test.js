@@ -163,3 +163,52 @@ test('Paystack webhook verifies signature and provider transaction before comple
   assert.equal(result.body.success, true);
   assert.equal(completed, true);
 });
+
+test('oversized JSON requests return HTTP 413 without destroying the request', async () => {
+  const result = await invoke(
+    createRequestHandler({}),
+    'POST',
+    '/pairing/request',
+    'x'.repeat(1025),
+    null
+  );
+  assert.equal(result.status, 413);
+  assert.equal(result.body.error, 'Request body too large.');
+});
+
+test('oversized Paystack webhook bodies return HTTP 413', async t => {
+  withPaymentEnv(t);
+  const result = await invoke(
+    createRequestHandler({ supabaseService: {} }),
+    'POST',
+    '/webhooks/paystack',
+    'x'.repeat(65537),
+    null
+  );
+  assert.equal(result.status, 413);
+  assert.equal(result.body.error, 'Request body too large.');
+});
+
+test('Paystack checkout timeout leaves invoice pending for safe reconciliation', async t => {
+  withPaymentEnv(t);
+  let failed = false;
+  const supabaseService = {
+    async verifyAccessToken() { return user; },
+    async getAccountForUser() { return { id: accountId, account_status: 'active', is_lifetime_free: false }; },
+    async reserveBillingTransaction() { return { email: user.email, amountPesewas: 3000, amountGhs: 30, currency: 'GHS' }; },
+    async failBillingTransaction() { failed = true; }
+  };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.signal.aborted, false);
+    const error = new Error('The operation was aborted');
+    error.name = 'TimeoutError';
+    throw error;
+  };
+  t.after(() => { globalThis.fetch = previousFetch; });
+
+  const result = await invoke(createRequestHandler({ supabaseService }), 'POST', '/billing/initialize', { accountId });
+  assert.equal(result.status, 500);
+  assert.equal(failed, false);
+});
