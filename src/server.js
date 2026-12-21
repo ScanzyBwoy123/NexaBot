@@ -998,7 +998,7 @@ function startServer(options = {}) {
       ? createSupabaseService() : null
   );
   const usageRecorder = createUsageRecorder(supabaseService);
-  const byteHarborService = process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY
+  const byteHarborService = process.env.BYTEHARBOR_SUPABASE_URL && process.env.BYTEHARBOR_SUPABASE_SERVICE_ROLE_KEY
     ? createByteHarborService() : null;
   const bot = createNexaBot({ developerIds: config.developerIds, deployerId: config.deployerId });
 
