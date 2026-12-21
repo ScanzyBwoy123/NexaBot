@@ -318,7 +318,6 @@ function createRequestHandler(options = {}) {
       }
       if (req.method === 'POST' && route === '/webhooks/paystack') {
         const secret = process.env.PAYSTACK_SECRET_KEY;
-        const webhookSecret = process.env.PAYSTACK_WEBHOOK_SECRET;
         if (!secret || !supabaseService) {
           sendJson(res, 503, { success: false, error: 'Payment verification is not configured.' });
           return;
