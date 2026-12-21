@@ -59,41 +59,18 @@ test('.admins returns administrator mentions only', async () => {
   assert.match(reply.text, /@233240000002/);
 });
 
-test('.tagall requires explicit confirmation before mentioning members', async () => {
-  const engine = createGroupEngine();
-  let reply;
-  await engine.handle({
-    text: '.tagall', senderId: '233240000001', isGroup: true,
-    isGroupAdmin: true, groupMetadata,
-    reply: async message => { reply = message; }
-  });
-  assert.match(reply, /\.tagall confirm/);
-});
-
-test('.tagall sends one confirmed mention message for any deployed-bot user', async () => {
+test('.tagall executes immediately without confirmation', async () => {
   const engine = createGroupEngine();
   let reply;
   const result = await engine.handle({
-    text: '.tagall confirm Meeting starts now', senderId: '233240000001',
-    isGroup: true, isGroupAdmin: true, groupMetadata,
+    text: '.tagall Meeting starts now', senderId: '233240000001',
+    isGroup: true, isGroupAdmin: false, groupMetadata,
     reply: async message => { reply = message; }
   });
   assert.equal(result.ok, true);
   assert.deepEqual(reply.mentions, groupMetadata.participants.map(item => item.id));
   assert.match(reply.text, /Meeting starts now/);
   assert.match(reply.text, /@233240000003/);
-});
-
-test('.tagall allows non-administrators after explicit confirmation', async () => {
-  const engine = createGroupEngine();
-  let reply;
-  await engine.handle({
-    text: '.tagall confirm', senderId: '233240000001', isGroup: true,
-    isGroupAdmin: false, groupMetadata,
-    reply: async message => { reply = message; }
-  });
-  assert.equal(typeof reply, 'object');
-  assert.match(reply.text, /Attention everyone/);
 });
 
 test('.tagall refuses groups larger than 100 members', async () => {
@@ -107,7 +84,7 @@ test('.tagall refuses groups larger than 100 members', async () => {
     }))
   };
   await engine.handle({
-    text: '.tagall confirm', senderId: '233240000001', isGroup: true,
+    text: '.tagall', senderId: '233240000001', isGroup: true,
     isGroupAdmin: true, groupMetadata: largeGroup,
     reply: async message => { reply = message; }
   });
@@ -242,7 +219,7 @@ test('Baileys admin check recognises a sender LID matching a participant phone n
   assert.match(sent?.[1]?.text || '', /Reverse identity check/);
 });
 
-test('Baileys handler allows a mapped non-administrator to use confirmed tagall', async () => {
+test('Baileys handler allows a mapped non-administrator to use tagall immediately', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
   const engine = createGroupEngine();
@@ -282,7 +259,7 @@ test('Baileys handler allows a mapped non-administrator to use confirmed tagall'
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(sent?.[1]?.text || '', /Must stay blocked/);
+  assert.match(sent?.[1]?.text || '', /Must stay listed/);
 });
 
 
