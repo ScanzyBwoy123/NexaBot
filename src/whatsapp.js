@@ -900,7 +900,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       if (typeof value !== 'string') return '';
       const jidNumber = value.match(/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i)?.[1];
       if (jidNumber) return jidNumber;
-      return /^([1-9]\\d{7,14})$/.test(value) ? value : '';
+      return /^([1-9]\d{7,14})$/.test(value) ? value : '';
     }).find(Boolean) || '';
     let groupName = 'Private chat';
     let groupParticipant = null;
@@ -1022,6 +1022,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     });
     client.ev.on('contacts.update', contacts => {
       for (const contact of contacts || []) cacheWhatsAppContact(contact);
+    });
+    client.ev.on('messaging-history.set', history => {
+      for (const contact of history?.contacts || []) cacheWhatsAppContact(contact);
     });
     client.ev.on('messages.upsert', event => {
       console.info('[WhatsApp] Message upsert received:', {
