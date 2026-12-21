@@ -1695,6 +1695,7 @@ test('NexaBot anti-delete recovers revokes from all WA-AutoBot Baileys event pat
     type: 'notify',
     messages: [{
       key: { remoteJid: '233240000777@s.whatsapp.net', fromMe, id },
+      pushName: 'Test Sender',
       message: { conversation: 'original ' + id }
     }]
   });
