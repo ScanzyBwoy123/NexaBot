@@ -30,6 +30,8 @@ test('Paystack transaction verification accepts only exact successful GHS invoic
   const fetchMock = async (url, options) => {
     requestedUrl = url;
     requestedAuthorization = options.headers.Authorization;
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.signal.aborted, false);
     return { ok: true, json: async () => ({ status: true, data: {
       id: 12345, status: 'success', reference, amount: 3000, currency: 'GHS'
     } }) };
@@ -60,4 +62,17 @@ test('Paystack transaction verification rejects mismatched amount, currency, ref
 test('Paystack transaction verification rejects provider errors', async () => {
   const fetchMock = async () => ({ ok: false, json: async () => ({ status: false }) });
   await assert.rejects(() => verifyPaystackTransaction('nexabot_test_reference_123', { amount_pesewas: 3000 }, 'sk_test_mock_only', fetchMock), /could not verify/);
+});
+
+test('Paystack transaction verification propagates provider request timeouts', async () => {
+  const fetchMock = async (_url, options) => {
+    assert.ok(options.signal instanceof AbortSignal);
+    const error = new Error('The operation was aborted');
+    error.name = 'TimeoutError';
+    throw error;
+  };
+  await assert.rejects(
+    () => verifyPaystackTransaction('nexabot_test_reference_123', { amount_pesewas: 3000 }, 'sk_test_mock_only', fetchMock),
+    error => error.name === 'TimeoutError'
+  );
 });
