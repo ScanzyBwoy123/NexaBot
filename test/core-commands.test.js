@@ -29,15 +29,17 @@ test('menu lists active commands vertically without ordinary descriptions', asyn
   assert.doesNotMatch(menu, /Available now|In development/);
   assert.doesNotMatch(menu, /\.ping —|\.report —|\.autolike —/);
   assert.match(menu, /Use \.help <command> for command details/);
-  assert.doesNotMatch(menu, /\.vv\n/);
+  assert.match(menu, /\.vv/);
 });
 
 test('help explains a working command and labels unfinished commands', async () => {
   const engine = createNexaBot({ deployerId: DEPLOYER_ID });
   const working = await run(engine, '.help ping');
-  const unfinished = await run(engine, '.help vv');
+  const available = await run(engine, '.help vv');
+  const unfinished = await run(engine, '.help pair');
 
   assert.match(working.replies[0], /Available now/);
+  assert.match(available.replies[0], /Available now/);
   assert.match(unfinished.replies[0], /In development/);
 });
 
