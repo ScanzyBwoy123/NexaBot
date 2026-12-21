@@ -259,7 +259,7 @@ test('Baileys handler allows a mapped non-administrator to use tagall immediatel
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(sent?.[1]?.text || '', /Must stay listed/);
+  assert.match(sent?.[1]?.text || '', /Only group administrators can use \.tagall/);
 });
 
 
