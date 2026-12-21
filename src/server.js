@@ -918,30 +918,6 @@ function createRequestHandler(options = {}) {
         return;
       }
 
-      if (req.method === 'POST' && route === '/session/re-pair-main') {
-        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
-          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
-          return;
-        }
-        const body = await readJsonBody(req);
-        const account = await requireAccountAccess(body.accountId);
-        if (!account) return;
-        if (account.id !== 'f7d2c2cb-ea19-42de-a2ed-1de467a65624' || account.phoneNumber !== '233554279349') {
-          sendJson(res, 403, { success: false, error: 'One-time re-pairing is restricted to the designated main account.' });
-          return;
-        }
-        const commandEngine = typeof options.createCommandEngine === 'function'
-          ? options.createCommandEngine({ account }) : options.commandEngine;
-        const session = await options.sessionManager.restartSession({
-          accountId: account.id,
-          phoneNumber: account.phoneNumber,
-          commandEngine,
-          resetAuth: true
-        });
-        sendJson(res, 202, { success: true, session });
-        return;
-      }
-
       if (req.method === 'GET' && route === '/session/status') {
         const account = await requireAccountAccess(url.searchParams.get('accountId'));
         if (!account) return;
