@@ -945,9 +945,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       groupParticipant?.verifiedName,
       original.pushName
     ].find(value => typeof value === 'string' && value.trim())?.trim() || '';
-    const senderLabel = senderName && senderNumber
-      ? `${senderName} (+${senderNumber})`
-      : senderName || (senderNumber ? `+${senderNumber}` : 'Sender identity unavailable');
+    // A real WhatsApp mention requires both an @number text token and its JID.
+    const senderMentionJid = senderNumber ? `${senderNumber}@s.whatsapp.net` : '';
+    const senderLabel = senderNumber
+      ? `@${senderNumber}${senderName ? ` (${senderName})` : ''}`
+      : (senderName ? `@${senderName}` : 'Sender identity unavailable');
+    const mentionOptions = senderMentionJid ? { mentions: [senderMentionJid] } : {};
     const deletedAt = new Date().toLocaleString('en-GB', {
       timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric',
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
@@ -975,7 +978,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         };
         if (source.mimetype) payload.mimetype = source.mimetype;
         if (source.fileName) payload.fileName = source.fileName;
-        await client.sendMessage(deployerJid, payload);
+        await client.sendMessage(deployerJid, payload, mentionOptions);
         return;
       } catch (error) {
         handlers.onAntideleteError?.(error, original);
@@ -983,7 +986,8 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
     const body = extractMessageText(original) || '[Message content could not be recovered]';
     await client.sendMessage(deployerJid, {
-      text: `${header}\n\n📝 *Deleted content: *\n${body}`
+      text: `${header}\n\n📝 *Deleted content: *\n${body}`,
+      ...mentionOptions
     });
   }
 
