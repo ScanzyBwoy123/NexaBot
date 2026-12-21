@@ -904,7 +904,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
     }
     const senderIdentityList = [...senderIdentityAliases].filter(Boolean);
-    const senderNumber = senderIdentityList.map(value => {
+    let senderNumber = senderIdentityList.map(value => {
       if (typeof value !== 'string') return '';
       const jidNumber = value.match(/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i)?.[1];
       if (jidNumber) return jidNumber;
@@ -922,6 +922,14 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
           if (await identitiesMatch(senderIdentityList, participantIds)) {
             groupParticipant = participant;
             cacheWhatsAppContact(participant);
+            // Group metadata can expose a participant's phone number even
+            // when the message key contains only a LID.
+            const metadataPhone = participant.phoneNumber || participant.id || '';
+            const metadataNumber = typeof metadataPhone === 'string'
+              ? metadataPhone.match(/^([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)$/i)?.[1] ||
+                (/^[1-9]\d{7,14}$/.test(metadataPhone) ? metadataPhone : '')
+              : '';
+            if (!senderNumber && metadataNumber) senderNumber = metadataNumber;
             break;
           }
         }
