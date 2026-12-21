@@ -230,7 +230,12 @@
     }
     if (event === 'SIGNED_OUT') setAuthMode('login');
     showAuthenticatedSession(session);
-    if (session?.access_token) void handlePaymentReturn(session);
+    if (session?.access_token) {
+      void restoreCurrentAccount(session);
+      void handlePaymentReturn(session);
+    } else {
+      currentAccountId = null;
+    }
   });
 
   const API = 'https://p01--nexabot--6tbybh762pv4.code.run';
@@ -289,6 +294,29 @@
   const billingActions = document.getElementById('billingActions');
   const payNowButton = document.getElementById('payNowButton');
   const billingStatus = document.getElementById('billingStatus');
+
+  async function restoreCurrentAccount(session) {
+    if (!session?.access_token) return;
+    try {
+      const result = await request('/accounts/me', 'GET');
+      const accounts = Array.isArray(result.accounts) ? result.accounts : [];
+      const storageKey = 'nexabot.account.' + session.user.id;
+      const savedId = localStorage.getItem(storageKey);
+      const saved = accounts.find(account => account.id === savedId);
+      const selected = saved || (accounts.length === 1 ? accounts[0] : null);
+      currentAccountId = selected?.id || null;
+      if (currentAccountId) localStorage.setItem(storageKey, currentAccountId);
+      if (selected) {
+        billingActions.hidden = Boolean(selected.is_lifetime_free);
+        if (selected.is_lifetime_free) showBillingStatus('This account has lifetime access. No payment is required.');
+      } else if (accounts.length > 1) {
+        billingActions.hidden = false;
+        showBillingStatus('More than one NexaBot account is linked. Register the WhatsApp number you want to renew on this device.');
+      }
+    } catch (error) {
+      console.warn('Could not restore NexaBot account selection:', error.message);
+    }
+  }
 
   function showBillingStatus(message, isError = false) {
     billingStatus.textContent = message;
@@ -352,7 +380,9 @@
       const registration = await request('/accounts/register','POST',{phoneNumber});
       const accountId = registration.account.id;
       currentAccountId = accountId;
-      billingActions.hidden = false;
+      const { data: signedIn } = await supabaseClient.auth.getUser();
+      if (signedIn?.user?.id) localStorage.setItem('nexabot.account.' + signedIn.user.id, accountId);
+      billingActions.hidden = Boolean(registration.isLifetimeFree);
       if (registration.isLifetimeFree) {
         status('Developer/test account: lifetime access is enabled.');
       } else if (registration.trialExpiresAt) {
