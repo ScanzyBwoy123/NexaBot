@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { createRequestHandler } = require('../src/server');
 
 const BOT_ID = '11111111-1111-4111-8111-111111111111';
@@ -169,7 +170,7 @@ test('ByteHarbor pairing start is owner-scoped and creates a tokenless integrati
     assert.equal(confirmation.botId, BOT_ID);
     assert.equal(confirmation.nexabotAccountId, BOT_ID);
     assert.equal(confirmation.verifiedPhone, '233201234567');
-    assert.match(confirmation.phoneHash, /^[a-f0-9]{64}$/);
+    assert.equal(confirmation.phoneHash, crypto.createHmac('sha256', process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET).update('233201234567', 'utf8').digest('hex'));
   } finally {
     if (previousSecret === undefined) delete process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET;
     else process.env.BYTEHARBOR_TRIAL_PHONE_HMAC_SECRET = previousSecret;
