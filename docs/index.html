@@ -43,7 +43,7 @@
     .auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
     .auth-actions button{margin:0;min-height:44px;background:#20483b;color:#effff7;border:1px solid #39745e}
     .auth-status{display:none;margin-top:14px;padding:12px;border-radius:11px;background:#173d30;color:#c6ffe5;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
-    .auth-status.error{background:#4a2224;color:#ffd9d9}
+    .auth-status.error{background:#4a2224;color:#ffd9d9}\n    .billing-panel{display:none;margin:0 0 20px;padding:18px;border:1px solid #4d806b;border-radius:16px;background:#0b241d}\n    .billing-panel h3{margin:0 0 8px;font-size:17px}\n    .billing-panel p{margin:0;color:var(--muted);font-size:13px;line-height:1.6}\n    .billing-panel .billing-price{margin:12px 0;color:#e9fff4;font-size:25px;font-weight:850}\n    .billing-required .method-switch,.billing-required label[for=phone],.billing-required #phone,.billing-required #generate,.billing-required #status,.billing-required #codeWrap,.billing-required #qrWrap,.billing-required #pairingSteps,.billing-required .plans{display:none!important}
     .account-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;color:var(--muted);font-size:12px}
     .account-bar button{width:auto;min-height:34px;margin:0;padding:0 12px;background:#20483b;color:#effff7;border:1px solid #39745e;font-size:12px}
     footer{text-align:center;color:#77958a;font-size:12px;margin-top:19px}
@@ -76,6 +76,14 @@
       <span id="signedInEmail">Signed in</span>
       <button id="signOutButton" type="button">Sign out</button>
     </div>
+    <section class="billing-panel" id="billingPanel" aria-live="polite">
+      <h3 id="billingTitle">Renew your NexaBot plan</h3>
+      <p id="billingDescription">Your trial or subscription has ended. Renew to reconnect your WhatsApp automation.</p>
+      <div class="billing-price" id="billingPrice">GHS 30/month or GHS 60/month</div>
+      <p id="billingEmail"></p>
+      <button id="payNowButton" type="button">Continue to secure Paystack checkout</button>
+      <div class="status" id="billingStatus" role="status" aria-live="polite"></div>
+    </section>
     <h2>Pair your WhatsApp</h2>
     <p class="intro">Enter your WhatsApp number with its country code. Generate a secure pairing code, copy it, and link your device.</p>
     <div class="method-switch" role="group" aria-label="Connection method">
@@ -239,7 +247,7 @@
   const qrWrap = document.getElementById('qrWrap');
   const qrCode = document.getElementById('qrCode');
   const pairingSteps = document.getElementById('pairingSteps');
-  let selectedMethod = 'code';
+  let selectedMethod = 'code';\n  let activeAccountId = sessionStorage.getItem('nexabotAccountId') || '';\n  const billingPanel = document.getElementById('billingPanel');\n  const billingTitle = document.getElementById('billingTitle');\n  const billingDescription = document.getElementById('billingDescription');\n  const billingPrice = document.getElementById('billingPrice');\n  const billingEmail = document.getElementById('billingEmail');\n  const billingStatus = document.getElementById('billingStatus');\n  const payNowButton = document.getElementById('payNowButton');
 
   function chooseMethod(method) {
     selectedMethod = method;
@@ -275,9 +283,52 @@
       cache:'no-store'
     });
     const data = await response.json();
-    if (!response.ok || !data.success) throw new Error(data.error || 'Request failed. Please try again.');
+    if (!response.ok || !data.success) { const error = new Error(data.error || 'Request failed. Please try again.'); error.code = data.code; error.status = response.status; throw error; }
     return data;
   }
+
+
+  async function showBillingPanel(accountId, message) {
+    activeAccountId = accountId || activeAccountId;
+    if (activeAccountId) sessionStorage.setItem('nexabotAccountId', activeAccountId);
+    pairingPanel.classList.add('billing-required');
+    billingPanel.style.display = 'block';
+    billingStatus.style.display = 'block';
+    billingStatus.textContent = message || 'Choose your monthly plan and pay securely with Paystack.';
+    try {
+      const result = await request('/billing/account?accountId=' + encodeURIComponent(activeAccountId), 'GET');
+      const billing = result.billing;
+      billingEmail.textContent = 'Billing email: ' + billing.email;
+      const price = billing.monthlyAmountPesewas || 3000;
+      billingPrice.textContent = 'GHS ' + (price / 100).toFixed(2) + ' / month';
+      if (billing.isLifetimeFree) {
+        billingTitle.textContent = 'Lifetime access';
+        billingDescription.textContent = 'This developer/test account does not require payment.';
+        payNowButton.style.display = 'none';
+      } else if (billing.subscriptionStatus === 'active') {
+        billingTitle.textContent = 'Subscription active';
+        billingDescription.textContent = 'Your NexaBot plan is active until ' + new Date(billing.subscriptionExpiresAt).toLocaleString() + '.';
+        payNowButton.textContent = 'Renew for another month';
+      }
+    } catch (error) {
+      billingStatus.textContent = error.message || billingStatus.textContent;
+    }
+  }
+
+  payNowButton.addEventListener('click', async () => {
+    if (!activeAccountId) return;
+    payNowButton.disabled = true;
+    payNowButton.textContent = 'Opening secure checkout…';
+    try {
+      const checkout = await request('/billing/initialize', 'POST', { accountId: activeAccountId });
+      window.location.assign(checkout.authorizationUrl);
+    } catch (error) {
+      billingStatus.textContent = error.message || 'Could not start Paystack checkout.';
+      billingStatus.style.display = 'block';
+      payNowButton.disabled = false;
+      payNowButton.textContent = 'Try checkout again';
+    }
+  });
 
   function normalizePhone(value) {
     const digits = value.replace(/\D/g,'');
@@ -297,7 +348,7 @@
       const phoneNumber = normalizePhone(phoneInput.value.trim());
       status('Preparing your WhatsApp connection…');
       const registration = await request('/accounts/register','POST',{phoneNumber});
-      const accountId = registration.account.id;
+      const accountId = registration.account.id;\n      activeAccountId = accountId;\n      sessionStorage.setItem('nexabotAccountId', accountId);
       if (registration.isLifetimeFree) {
         status('Developer/test account: lifetime access is enabled.');
       } else if (registration.trialExpiresAt) {
@@ -378,6 +429,25 @@
       generateButton.disabled = false;
     }
   });
+
+
+  const returnedReference = new URLSearchParams(window.location.search).get('reference');
+  if (new URLSearchParams(window.location.search).get('payment') === 'return' && returnedReference) {
+    request('/billing/verify?reference=' + encodeURIComponent(returnedReference), 'GET')
+      .then(async result => {
+        if (result.status === 'paid' && activeAccountId) {
+          await showBillingPanel(activeAccountId, 'Payment verified. Your subscription has been extended. You can now reconnect your WhatsApp.');
+          billingTitle.textContent = 'Payment successful';
+          billingDescription.textContent = 'Your NexaBot subscription is active. Return to pairing when you are ready.';
+          payNowButton.textContent = 'Reconnect WhatsApp';
+          payNowButton.onclick = async () => {
+            try { await request('/session/start', 'POST', { accountId: activeAccountId }); window.location.reload(); }
+            catch (error) { billingStatus.textContent = error.message || 'Could not reconnect yet.'; }
+          };
+        }
+      })
+      .catch(error => { if (activeAccountId) void showBillingPanel(activeAccountId, error.message || 'Payment verification is pending.'); });
+  }
 
   copyButton.addEventListener('click', async () => {
     const value = codeBox.textContent;
