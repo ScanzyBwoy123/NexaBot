@@ -247,7 +247,7 @@
   const qrWrap = document.getElementById('qrWrap');
   const qrCode = document.getElementById('qrCode');
   const pairingSteps = document.getElementById('pairingSteps');
-  let selectedMethod = 'code';\n  let activeAccountId = sessionStorage.getItem('nexabotAccountId') || '';\n  const billingPanel = document.getElementById('billingPanel');\n  const billingTitle = document.getElementById('billingTitle');\n  const billingDescription = document.getElementById('billingDescription');\n  const billingPrice = document.getElementById('billingPrice');\n  const billingEmail = document.getElementById('billingEmail');\n  const billingStatus = document.getElementById('billingStatus');\n  const payNowButton = document.getElementById('payNowButton');
+  let selectedMethod = 'code';\n  let activeAccountId = sessionStorage.getItem('nexabotAccountId') || '';\n  const billingPanel = document.getElementById('billingPanel');\n  const billingTitle = document.getElementById('billingTitle');\n  const billingDescription = document.getElementById('billingDescription');\n  const billingPrice = document.getElementById('billingPrice');\n  const billingEmail = document.getElementById('billingEmail');\n  const billingStatus = document.getElementById('billingStatus');\n  let billingAction = 'pay';\n  const payNowButton = document.getElementById('payNowButton');
 
   function chooseMethod(method) {
     selectedMethod = method;
@@ -300,7 +300,7 @@
       const billing = result.billing;
       billingEmail.textContent = 'Billing email: ' + billing.email;
       const price = billing.monthlyAmountPesewas || 3000;
-      billingPrice.textContent = 'GHS ' + (price / 100).toFixed(2) + ' / month';
+      billingPrice.textContent = billing.monthlyAmountPesewas ? 'GHS ' + (price / 100).toFixed(2) + ' / month' : 'GHS 30/month for the first 60 customers · GHS 60/month thereafter';
       if (billing.isLifetimeFree) {
         billingTitle.textContent = 'Lifetime access';
         billingDescription.textContent = 'This developer/test account does not require payment.';
