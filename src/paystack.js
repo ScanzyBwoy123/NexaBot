@@ -19,7 +19,8 @@ async function verifyPaystackTransaction(reference, expectedTransaction, secret,
   if (typeof fetchImpl !== 'function') throw new Error('Payment verification is unavailable.');
   const response = await fetchImpl('https://api.paystack.co/transaction/verify/' + encodeURIComponent(reference), {
     method: 'GET',
-    headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' }
+    headers: { Authorization: 'Bearer ' + secret, Accept: 'application/json' },
+    signal: AbortSignal.timeout(10000)
   });
   const result = await response.json().catch(() => null);
   const payment = result?.data;
