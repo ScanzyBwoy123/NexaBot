@@ -59,7 +59,7 @@ function createSupabaseService(options = {}) {
 
   async function getAccountForUser(accountId, authUserId) {
     const query = new URLSearchParams({
-      select: 'id,phone_e164,auth_user_id,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
+      select: 'id,phone_e164,auth_user_id,customer_email,billing_monthly_amount_pesewas,account_status,trial_started_at,trial_expires_at,is_lifetime_free,subscription_status,subscription_expires_at',
       id: 'eq.' + accountId,
       auth_user_id: 'eq.' + authUserId,
       limit: '1'
@@ -130,6 +130,67 @@ function createSupabaseService(options = {}) {
     });
   }
 
+  async function billingRpc(name, body) {
+    const response = await fetchImpl(baseUrl + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: {
+        apikey: serviceKey,
+        Authorization: 'Bearer ' + serviceKey,
+        'Content-Type': 'application/json',
+        'Content-Profile': 'nexabot',
+        'Accept-Profile': 'nexabot'
+      },
+      body: JSON.stringify(body)
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch {}
+    if (!response.ok) {
+      const error = new Error(data?.message || data?.hint || 'Billing database operation failed.');
+      error.status = response.status;
+      error.code = data?.code || null;
+      throw error;
+    }
+    return data;
+  }
+
+  async function reserveBillingTransaction(accountId, authUserId, reference) {
+    return billingRpc('reserve_billing_transaction', {
+      p_account_id: accountId, p_auth_user_id: authUserId, p_reference: reference
+    });
+  }
+
+  async function setBillingCheckoutUrl(reference, checkoutUrl) {
+    return billingRpc('set_billing_checkout_url', {
+      p_reference: reference, p_checkout_url: checkoutUrl
+    });
+  }
+
+  async function getBillingTransaction(reference, authUserId = null) {
+    const filters = {
+      select: 'id,account_id,auth_user_id,reference,amount_pesewas,currency,status,checkout_url,expires_at',
+      reference: 'eq.' + reference,
+      limit: '1'
+    };
+    if (authUserId) filters.auth_user_id = 'eq.' + authUserId;
+    const rows = await request('/rest/v1/billing_transactions?' + new URLSearchParams(filters).toString());
+    return Array.isArray(rows) ? rows[0] || null : null;
+  }
+
+  async function completeBillingTransaction(reference, transactionId, providerPayload) {
+    return billingRpc('complete_billing_transaction', {
+      p_reference: reference,
+      p_provider_transaction_id: transactionId,
+      p_provider_payload: providerPayload || {}
+    });
+  }
+
+  async function failBillingTransaction(reference, providerPayload = {}) {
+    return billingRpc('fail_billing_transaction', {
+      p_reference: reference, p_provider_payload: providerPayload
+    });
+  }
+
   async function incrementUsageMetric(accountId, metric, increment = 1) {
     const response = await fetchImpl(baseUrl + '/rest/v1/rpc/increment_usage_metric', {
       method: 'POST',
@@ -178,6 +239,11 @@ function createSupabaseService(options = {}) {
     recordAdminEvent,
     listAdminEvents,
     updateSubscriptionStatus,
+    reserveBillingTransaction,
+    setBillingCheckoutUrl,
+    getBillingTransaction,
+    completeBillingTransaction,
+    failBillingTransaction,
     incrementUsageMetric,
     listUsageMetrics
   };
