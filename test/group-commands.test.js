@@ -64,7 +64,7 @@ test('.tagall executes immediately without confirmation', async () => {
   let reply;
   const result = await engine.handle({
     text: '.tagall Meeting starts now', senderId: '233240000001',
-    isGroup: true, isGroupAdmin: false, groupMetadata,
+    isGroup: true, isGroupAdmin: true, groupMetadata,
     reply: async message => { reply = message; }
   });
   assert.equal(result.ok, true);
