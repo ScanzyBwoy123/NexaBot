@@ -506,6 +506,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   let pendingReplyCount = 0;
   const bufferedOutgoingMessages = [];
   const antideleteMessageCache = new Map();
+  const whatsappContactNames = new Map();
   const ANTIDELETE_CACHE_LIMIT = 1000;
   const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
   const abuseTracker = createAbuseTracker();
@@ -793,6 +794,26 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     return key?.remoteJid && key?.id ? `${key.remoteJid}:${key.id}` : null;
   }
 
+  function cacheWhatsAppContact(contact) {
+    if (!contact || typeof contact !== 'object') return;
+    const name = [contact.name, contact.notify, contact.verifiedName]
+      .find(value => typeof value === 'string' && value.trim())?.trim();
+    if (!name) return;
+    const aliases = [contact.id, contact.phoneNumber, contact.lid]
+      .filter(value => typeof value === 'string' && value.trim())
+      .map(value => normalizeBaileysIdentity(value).toLowerCase());
+    for (const alias of aliases) whatsappContactNames.set(alias, name);
+  }
+
+  function findCachedContactName(identities) {
+    for (const identity of identities) {
+      if (typeof identity !== 'string' || !identity.trim()) continue;
+      const name = whatsappContactNames.get(normalizeBaileysIdentity(identity).toLowerCase());
+      if (name) return name;
+    }
+    return '';
+  }
+
   function cacheIncomingMessage(raw) {
     if (!raw?.key || raw.key.remoteJid === 'status@broadcast') return;
     if (!readAntideleteSettings(commandEngine.settingsFile).enabled) return;
@@ -855,44 +876,62 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const original = cached.raw;
     if (cached.mediaPromise) await cached.mediaPromise;
     const chatId = original.key.remoteJid;
-    const rawSenderId = original.key.participantPn ||
-      original.key.participant ||
-      original.key.participantAlt ||
-      (!chatId.endsWith('@g.us') ? chatId : '');
-    let senderId = typeof rawSenderId === 'string' ? rawSenderId : '';
-    if (senderId.toLowerCase().endsWith('@lid') && identityResolver) {
-      const resolved = await identityResolver.resolve(senderId);
-      if (resolved?.pn) senderId = resolved.pn;
+    const senderCandidates = [
+      original.key.participantPn,
+      original.key.participant,
+      original.key.participantAlt,
+      ...(!chatId.endsWith('@g.us') ? [chatId] : [])
+    ].filter(value => typeof value === 'string' && value.trim());
+    const senderIdentityAliases = new Set();
+    for (const candidate of senderCandidates) {
+      senderIdentityAliases.add(candidate);
+      senderIdentityAliases.add(normalizeBaileysIdentity(candidate));
+      if (candidate.toLowerCase().endsWith('@lid') && identityResolver) {
+        const resolved = await identityResolver.resolve(candidate);
+        if (resolved?.pn) {
+          senderIdentityAliases.add(resolved.pn);
+          senderIdentityAliases.add(normalizeBaileysIdentity(resolved.pn));
+        }
+        if (resolved?.lid) senderIdentityAliases.add(resolved.lid);
+      }
     }
-    const senderNumber = senderId.match(/^([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net$/i)?.[1] ||
-      senderId.match(/^([1-9]\d{7,14})@c\.us$/i)?.[1] || '';
+    const senderIdentityList = [...senderIdentityAliases].filter(Boolean);
+    const senderNumber = senderIdentityList.map(value => {
+      if (typeof value !== 'string') return '';
+      const jidNumber = value.match(/^([1-9]\\d{7,14})(?::\\d+)?@(?:s\\.whatsapp\\.net|c\\.us)$/i)?.[1];
+      if (jidNumber) return jidNumber;
+      return /^([1-9]\\d{7,14})$/.test(value) ? value : '';
+    }).find(Boolean) || '';
     let groupName = 'Private chat';
     let groupParticipant = null;
     if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
       try {
         const metadata = await client.groupMetadata(chatId);
         groupName = metadata?.subject || 'WhatsApp group';
-        const senderCandidates = [senderId, rawSenderId, original.key.participant, original.key.participantPn, original.key.participantAlt]
-          .filter(value => typeof value === 'string' && value.trim())
-          .map(value => normalizeBaileysIdentity(value).toLowerCase());
-        groupParticipant = (metadata?.participants || []).find(participant =>
-          [participant.id, participant.phoneNumber, participant.lid]
-            .filter(value => typeof value === 'string' && value.trim())
-            .some(value => senderCandidates.includes(normalizeBaileysIdentity(value).toLowerCase()))
-        ) || null;
+        for (const participant of metadata?.participants || []) {
+          const participantIds = [participant.id, participant.phoneNumber, participant.lid]
+            .filter(value => typeof value === 'string' && value.trim());
+          if (await identitiesMatch(senderIdentityList, participantIds)) {
+            groupParticipant = participant;
+            cacheWhatsAppContact(participant);
+            break;
+          }
+        }
       } catch {
         groupName = 'WhatsApp group';
       }
     }
+    const contactName = findCachedContactName(senderIdentityList);
     const senderName = [
-      original.pushName,
-      groupParticipant?.notify,
+      contactName,
       groupParticipant?.name,
-      groupParticipant?.verifiedName
+      groupParticipant?.notify,
+      groupParticipant?.verifiedName,
+      original.pushName
     ].find(value => typeof value === 'string' && value.trim())?.trim() || '';
     const senderLabel = senderName && senderNumber
       ? `${senderName} (+${senderNumber})`
-      : senderName || (senderNumber ? `+${senderNumber}` : 'Sender unavailable');
+      : senderName || (senderNumber ? `+${senderNumber}` : 'Sender identity unavailable');
     const deletedAt = new Date().toLocaleString('en-GB', {
       timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric',
       hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
@@ -978,6 +1017,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   }
 
   if (client.ev && typeof client.ev.on === 'function') {
+    client.ev.on('contacts.upsert', contacts => {
+      for (const contact of contacts || []) cacheWhatsAppContact(contact);
+    });
+    client.ev.on('contacts.update', contacts => {
+      for (const contact of contacts || []) cacheWhatsAppContact(contact);
+    });
     client.ev.on('messages.upsert', event => {
       console.info('[WhatsApp] Message upsert received:', {
         clientId: client.nexabotAuth?.clientId || null,
