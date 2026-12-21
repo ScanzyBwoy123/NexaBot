@@ -839,7 +839,28 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     const original = cached.raw;
     if (cached.mediaPromise) await cached.mediaPromise;
     const chatId = original.key.remoteJid;
-    const senderId = original.key.participantPn || original.key.participant || chatId;
+    const rawSenderId = original.key.participantPn ||
+      original.key.participant ||
+      original.key.participantAlt ||
+      (!chatId.endsWith('@g.us') ? chatId : '');
+    let senderId = typeof rawSenderId === 'string' ? rawSenderId : '';
+    if (senderId.toLowerCase().endsWith('@lid') && identityResolver) {
+      const resolved = await identityResolver.resolve(senderId);
+      if (resolved?.pn) senderId = resolved.pn;
+    }
+    const senderNumber = senderId.match(/^([1-9]\\d{7,14})(?::\\d+)?@s\\.whatsapp\\.net$/i)?.[1] ||
+      senderId.match(/^([1-9]\\d{7,14})@c\\.us$/i)?.[1] || '';
+    const senderName = typeof original.pushName === 'string' ? original.pushName.trim() : '';
+    // Never identify a group or opaque LID as the sender. Skip recovery unless
+    // WhatsApp supplied both a display name and a verified phone-number JID.
+    if (!senderName || !senderNumber) {
+      console.info('[WhatsApp] Anti-delete skipped: sender identity unavailable.', {
+        clientId: client.nexabotAuth?.clientId || null,
+        hasSenderName: Boolean(senderName),
+        hasVerifiedPhoneNumber: Boolean(senderNumber)
+      });
+      return;
+    }
     let groupName = 'Private chat';
     if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
       try { groupName = (await client.groupMetadata(chatId)).subject || 'WhatsApp group'; }
@@ -847,10 +868,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
     const header = [
       '🗑️ *NexaBot Deleted Message Alert*',
-      `Sender: +${String(senderId).split('@')[0].split(':')[0]}`,
+      `Sender: ${senderName} (+${senderNumber})`,
       `Chat: ${groupName}`,
       `Deleted: ${new Date().toISOString()}`
-    ].join('\n');
+    ].join('\\n');
     const deployerJid = `${deployerNumber}@s.whatsapp.net`;
     const content = unwrapMessageContent(original.message);
     const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
