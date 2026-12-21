@@ -172,21 +172,33 @@ function validateConfiguration(options = {}) {
   return { developerIds, deployerId, port };
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, limit = 1024) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
+    let size = 0;
+    let oversized = false;
+    let settled = false;
     req.on('data', chunk => {
-      body += chunk;
-      if (body.length > 1024) {
+      if (oversized) return;
+      size += chunk.length;
+      if (size > limit) {
+        oversized = true;
+        chunks.length = 0;
+        settled = true;
         reject(new Error('Request body too large.'));
-        req.destroy();
+        // Continue draining the request so the server can return HTTP 413.
+        return;
       }
+      chunks.push(chunk);
     });
     req.on('end', () => {
-      try { resolve(JSON.parse(body || '{}')); }
+      if (settled) return;
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
       catch { reject(new Error('Invalid JSON body.')); }
     });
-    req.on('error', reject);
+    req.on('error', error => {
+      if (!settled) reject(error);
+    });
   });
 }
 
@@ -414,7 +426,8 @@ function createRequestHandler(options = {}) {
               'Content-Type': 'application/json',
               Accept: 'application/json'
             },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(10000)
           });
           checkout = await response.json().catch(() => null);
           if (!response.ok || checkout?.status !== true || !checkout?.data?.authorization_url) {
@@ -426,8 +439,13 @@ function createRequestHandler(options = {}) {
             throw new Error('Paystack checkout URL could not be saved. Please retry checkout.');
           }
         } catch (error) {
-          try { await supabaseService.failBillingTransaction(reference, { reason: 'checkout_initialization_failed' }); }
-          catch (dbError) { console.warn('[Billing] Could not close failed checkout:', dbError.message); }
+          // A timeout or network abort has an unknown provider outcome. Keep
+          // the invoice pending for reconciliation; Paystack may have created
+          // the checkout even though this process did not receive its response.
+          if (!['TimeoutError', 'AbortError'].includes(error?.name)) {
+            try { await supabaseService.failBillingTransaction(reference, { reason: 'checkout_initialization_failed' }); }
+            catch (dbError) { console.warn('[Billing] Could not close failed checkout:', dbError.message); }
+          }
           throw error;
         }
         sendJson(res, 200, {
@@ -1023,10 +1041,11 @@ function createRequestHandler(options = {}) {
     } catch (error) {
       console.error('NexaBot request error:', { requestUrl: req.url, message: error?.message });
       if (!res.headersSent) {
+        const tooLarge = error.message === 'Request body too large.';
         const badRequest = error.message === 'Invalid international phone number.' ||
-          error.message === 'Invalid JSON body.' || error.message === 'Request body too large.';
-        sendJson(res, badRequest ? 400 : 500, {
-          success: false, error: badRequest ? error.message : 'Internal server error'
+          error.message === 'Invalid JSON body.';
+        sendJson(res, tooLarge ? 413 : badRequest ? 400 : 500, {
+          success: false, error: tooLarge || badRequest ? error.message : 'Internal server error'
         });
       } else res.destroy();
     }
