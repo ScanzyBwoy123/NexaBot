@@ -77,7 +77,7 @@ test('ByteHarbor test and main accounts start in isolated sessions without reset
     }
 
     assert.equal(started.length, 2);
-    assert.notEqual(started[0].accountId, started[1].accountId);
+    assert.notEqual(started[0].clientId, started[1].clientId);
     assert.notEqual(started[0].authDir, started[1].authDir);
     assert.equal(started[0].authDir, path.join('/tmp/nexabot-byteharbor-isolation-test', TEST_BOT));
     assert.equal(started[1].authDir, path.join('/tmp/nexabot-byteharbor-isolation-test', MAIN_BOT));
