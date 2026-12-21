@@ -73,7 +73,23 @@ function createByteHarborService(options = {}) {
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
-  return { verifyAccessToken, getCustomerBotForOwner, getSubscriptionForOwner };
+  async function confirmPairingAndClaimTrial({ botId, nexabotAccountId, verifiedPhone, phoneHash }) {
+    if (!botId || !nexabotAccountId || !/^[1-9][0-9]{7,14}$/.test(verifiedPhone || '') ||
+        !/^[a-f0-9]{64}$/.test(phoneHash || '')) {
+      throw new Error('Invalid trusted pairing confirmation.');
+    }
+    return request('/rest/v1/rpc/byteharbor_confirm_nexabot_pairing_and_claim_trial', {
+      method: 'POST',
+      body: JSON.stringify({
+        p_bot_id: botId,
+        p_nexabot_account_id: nexabotAccountId,
+        p_verified_phone_e164: verifiedPhone,
+        p_phone_hash: phoneHash
+      })
+    });
+  }
+
+  return { verifyAccessToken, getCustomerBotForOwner, getSubscriptionForOwner, confirmPairingAndClaimTrial };
 }
 
 module.exports = { createByteHarborService };
