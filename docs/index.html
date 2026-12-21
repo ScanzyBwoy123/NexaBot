@@ -300,6 +300,7 @@
     const reference = new URLSearchParams(window.location.search).get('reference');
     if (!reference || !session?.access_token) return;
     showAuthenticatedSession(session);
+    billingActions.hidden = false;
     showBillingStatus('Verifying your Paystack payment…');
     try {
       const result = await request('/billing/verify', 'POST', { reference });
