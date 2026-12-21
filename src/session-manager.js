@@ -71,6 +71,12 @@ function createSessionManager(options = {}) {
           if (!session.stopping) {
             session.pairingQr = null;
             session.status = 'authenticated';
+            if (typeof options.onAuthenticated === 'function') {
+              Promise.resolve(options.onAuthenticated()).catch(error => {
+                console.error('[Session] Authenticated callback failed:', { accountId, message: error?.message });
+                session.status = 'integration_error';
+              });
+            }
           }
         },
 
