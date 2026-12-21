@@ -162,7 +162,7 @@ $$;
 
 revoke all on function nexabot.reserve_billing_transaction(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function nexabot.set_billing_checkout_url(text, text) from public, anon, authenticated;
-revoke all on function nexabot.complete_billing_transaction(text, bigint, jsonb) from public, anon, authenticated;
+revoke all on function nexabot.complete_billing_transaction(text, numeric, jsonb) from public, anon, authenticated;
 revoke all on function nexabot.fail_billing_transaction(text, jsonb) from public, anon, authenticated;
 grant execute on function nexabot.reserve_billing_transaction(uuid, uuid, text) to service_role;
 grant execute on function nexabot.set_billing_checkout_url(text, text) to service_role;
