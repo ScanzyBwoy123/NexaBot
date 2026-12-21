@@ -615,6 +615,81 @@ function createRequestHandler(options = {}) {
         return;
       }
 
+      async function requireMainAccountToken() {
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!match || typeof accountService.verifyAccountToken !== 'function' ||
+            !(await accountService.verifyAccountToken('f7d2c2cb-ea19-42de-a2ed-1de467a65624', match[1]))) {
+          sendJson(res, 401, { success: false, error: 'Main-account access token is invalid or expired.' });
+          return null;
+        }
+        const account = await accountService.getAccount('f7d2c2cb-ea19-42de-a2ed-1de467a65624');
+        if (!account || account.phoneNumber !== '233554279349') {
+          sendJson(res, 404, { success: false, error: 'The designated main account was not found.' });
+          return null;
+        }
+        return account;
+      }
+
+      if (req.method === 'GET' && route === '/session/main-status') {
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const session = options.sessionManager?.getSession(account.id) || null;
+        sendJson(res, 200, {
+          success: true,
+          session: session ? { ...session, pairingReady: Boolean(session.pairingReady) } :
+            { accountId: account.id, status: 'not_started', pairingReady: false },
+          phoneNumber: account.phoneNumber
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/session/main-start') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const existing = options.sessionManager.getSession(account.id);
+        if (existing) {
+          sendJson(res, 200, { success: true, session: existing });
+          return;
+        }
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const startPromise = options.sessionManager.startSession({
+          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine,
+          onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
+        });
+        startPromise.catch(error => console.error('[Main account] Background startup failed:', {
+          accountId: account.id, message: error?.message
+        }));
+        sendJson(res, 202, { success: true, session: options.sessionManager.getSession(account.id) || {
+          accountId: account.id, status: 'starting'
+        } });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/session/main-re-pair') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const account = await requireMainAccountToken();
+        if (!account) return;
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const session = await options.sessionManager.restartSession({
+          accountId: account.id,
+          phoneNumber: account.phoneNumber,
+          commandEngine,
+          resetAuth: true
+        });
+        sendJson(res, 202, { success: true, session });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/accounts') {
         sendJson(res, 403, { success: false, error: 'Account listing is private.' });
         return;
