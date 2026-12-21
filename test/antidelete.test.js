@@ -85,7 +85,7 @@ test('enabled antidelete forwards a cached deleted text message privately to the
     registerMessageHandler(client, commandEngine);
     events.emit('messages.upsert', {
       type: 'notify',
-      messages: [{ key: originalKey, message: { conversation: 'Original message text' } }]
+      messages: [{ key: originalKey, pushName: 'Test Sender', message: { conversation: 'Original message text' } }]
     });
     events.emit('messages.update', [{
       key: originalKey,
@@ -95,6 +95,7 @@ test('enabled antidelete forwards a cached deleted text message privately to the
     assert.equal(sent.length, 1);
     assert.equal(sent[0].jid, '233241234567@s.whatsapp.net');
     assert.match(sent[0].payload.text, /Original message text/);
+    assert.match(sent[0].payload.text, /Test Sender \\(\\+233241234567\\)/);
     assert.match(sent[0].payload.text, /Test Group/);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -137,4 +138,22 @@ test('disabled antidelete does not retain or forward deleted messages', async ()
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test('antidelete skips revoked messages when sender name is unavailable', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-antidelete-no-name-'));
+  const settingsFile = path.join(directory, 'settings.json');
+  updateAntideleteSettings(settingsFile, { enabled: true });
+  const events = new EventEmitter();
+  const sent = [];
+  const client = { ev: events, sendMessage: async (jid, payload) => { sent.push({ jid, payload }); } };
+  const commandEngine = { deployerId: '233241234567', settingsFile, handle: async () => ({ handled: false }) };
+  const originalKey = { remoteJid: '120363000000000000@g.us', participant: '233241234568@s.whatsapp.net', id: 'deleted-message-no-name', fromMe: false };
+  try {
+    registerMessageHandler(client, commandEngine);
+    events.emit('messages.upsert', { type: 'notify', messages: [{ key: originalKey, message: { conversation: 'Do not forward without identity' } }] });
+    events.emit('messages.update', [{ key: originalKey, update: { message: { protocolMessage: { type: 0, key: originalKey } } } }]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent.length, 0);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
