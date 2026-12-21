@@ -194,17 +194,28 @@ function readRawBody(req, limit = 65536) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let oversized = false;
+    let settled = false;
     req.on('data', chunk => {
+      if (oversized) return;
       size += chunk.length;
       if (size > limit) {
+        oversized = true;
+        chunks.length = 0;
+        settled = true;
         reject(new Error('Request body too large.'));
-        req.destroy();
+        // Drain the remaining request instead of destroying the socket, so
+        // the handler can return a clean 413 response.
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (!settled) resolve(Buffer.concat(chunks));
+    });
+    req.on('error', error => {
+      if (!settled) reject(error);
+    });
   });
 }
 
@@ -410,6 +421,10 @@ function createRequestHandler(options = {}) {
             throw new Error('Paystack did not create a checkout session.');
           }
           await supabaseService.setBillingCheckoutUrl(reference, checkout.data.authorization_url);
+          const savedTransaction = await supabaseService.getBillingTransaction(reference);
+          if (!savedTransaction || savedTransaction.checkout_url !== checkout.data.authorization_url) {
+            throw new Error('Paystack checkout URL could not be saved. Please retry checkout.');
+          }
         } catch (error) {
           try { await supabaseService.failBillingTransaction(reference, { reason: 'checkout_initialization_failed' }); }
           catch (dbError) { console.warn('[Billing] Could not close failed checkout:', dbError.message); }
