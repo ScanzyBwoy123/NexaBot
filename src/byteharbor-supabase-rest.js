@@ -60,6 +60,15 @@ function createByteHarborService(options = {}) {
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
+  async function listMappedCustomerBots() {
+    const query = new URLSearchParams({
+      select: 'id,owner_id,bot_name,whatsapp_number,status,nexabot_account_id,trial_started_at,trial_expires_at,paired_at',
+      nexabot_account_id: 'not.is.null'
+    });
+    const rows = await request('/rest/v1/byteharbor_customer_bots?' + query.toString());
+    return Array.isArray(rows) ? rows : [];
+  }
+
   async function getSubscriptionForOwner(ownerId) {
     if (!ownerId) return null;
     const query = new URLSearchParams({
@@ -101,7 +110,7 @@ function createByteHarborService(options = {}) {
     });
   }
 
-  return { verifyAccessToken, getCustomerBotForOwner, getSubscriptionForOwner, updateCustomerBotStatus, confirmPairingAndClaimTrial };
+  return { verifyAccessToken, getCustomerBotForOwner, listMappedCustomerBots, getSubscriptionForOwner, updateCustomerBotStatus, confirmPairingAndClaimTrial };
 }
 
 module.exports = { createByteHarborService };
