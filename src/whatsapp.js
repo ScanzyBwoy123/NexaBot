@@ -416,6 +416,22 @@ function registerWhatsAppEvents(client, handlers = {}) {
     client.ev.on('connection.update', update => {
       if (update.qr) handlers.onQR?.(update.qr);
       if (update.connection === 'open') {
+        // WhatsApp only sends some delete-for-everyone notifications to
+        // companion clients that explicitly remain unavailable/offline.
+        // Reapply this after every reconnect, not only at initial startup.
+        if (typeof client.sendPresenceUpdate === 'function') {
+          Promise.resolve()
+            .then(() => client.sendPresenceUpdate('unavailable'))
+            .then(() => {
+              console.info('[WhatsApp] Offline presence enabled for message notifications.');
+            })
+            .catch(error => {
+              console.warn('[WhatsApp] Could not enable offline presence for message notifications:', {
+                message: error?.message || 'Unknown presence update error'
+              });
+              handlers.onAntideleteError?.(error, { action: 'set_unavailable_presence' });
+            });
+        }
         handlers.onAuthenticated?.();
         handlers.onReady?.();
       }
