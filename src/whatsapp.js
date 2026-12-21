@@ -866,26 +866,43 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     }
     const senderNumber = senderId.match(/^([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net$/i)?.[1] ||
       senderId.match(/^([1-9]\d{7,14})@c\.us$/i)?.[1] || '';
-    const senderName = typeof original.pushName === 'string' ? original.pushName.trim() : '';
-    // Match WA-AutoBot behaviour: recover every cached deletion even when
-    // WhatsApp omits sender metadata. Never fabricate an identity; label it Unknown.
+    let groupName = 'Private chat';
+    let groupParticipant = null;
+    if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
+      try {
+        const metadata = await client.groupMetadata(chatId);
+        groupName = metadata?.subject || 'WhatsApp group';
+        const senderCandidates = [senderId, rawSenderId, original.key.participant, original.key.participantPn, original.key.participantAlt]
+          .filter(value => typeof value === 'string' && value.trim())
+          .map(value => normalizeBaileysIdentity(value).toLowerCase());
+        groupParticipant = (metadata?.participants || []).find(participant =>
+          [participant.id, participant.phoneNumber, participant.lid]
+            .filter(value => typeof value === 'string' && value.trim())
+            .some(value => senderCandidates.includes(normalizeBaileysIdentity(value).toLowerCase()))
+        ) || null;
+      } catch {
+        groupName = 'WhatsApp group';
+      }
+    }
+    const senderName = [
+      original.pushName,
+      groupParticipant?.notify,
+      groupParticipant?.name,
+      groupParticipant?.verifiedName
+    ].find(value => typeof value === 'string' && value.trim())?.trim() || '';
     const senderLabel = senderName && senderNumber
       ? `${senderName} (+${senderNumber})`
-      : senderName
-        ? senderName
-        : senderNumber
-          ? `+${senderNumber}`
-          : 'Unknown sender';
-    let groupName = 'Private chat';
-    if (chatId.endsWith('@g.us') && typeof client.groupMetadata === 'function') {
-      try { groupName = (await client.groupMetadata(chatId)).subject || 'WhatsApp group'; }
-      catch { groupName = 'WhatsApp group'; }
-    }
+      : senderName || (senderNumber ? `+${senderNumber}` : 'Sender unavailable');
+    const deletedAt = new Date().toLocaleString('en-GB', {
+      timeZone: 'UTC', day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    }) + ' UTC';
     const header = [
-      '🗑️ *NexaBot Deleted Message Alert*',
-      `Sender: ${senderLabel}`,
-      `Chat: ${groupName}`,
-      `Deleted: ${new Date().toISOString()}`
+      '🗑️ *NexaBot | Deleted Message*',
+      '━━━━━━━━━━━━━━━━━━',
+      `👤 *Sender:* ${senderLabel}`,
+      `💬 *Chat:* ${groupName}`,
+      `🕒 *Deleted:* ${deletedAt}`
     ].join('\\n');
     const deployerJid = `${deployerNumber}@s.whatsapp.net`;
     const content = unwrapMessageContent(original.message);
@@ -896,11 +913,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         const buffer = cached.media || await downloadMediaMessage(original, 'buffer', {});
         const source = content[mediaType];
         const field = mediaType.replace('Message', '');
-        const payload = { [field]: buffer };
+        const originalCaption = source.caption || '';
+        const payload = {
+          [field]: buffer,
+          caption: [header, '', originalCaption ? `📝 *Caption:* ${originalCaption}` : '📎 *Recovered attachment*'].join('\\n')
+        };
         if (source.mimetype) payload.mimetype = source.mimetype;
-        if (source.caption) payload.caption = source.caption;
         if (source.fileName) payload.fileName = source.fileName;
-        await client.sendMessage(deployerJid, { text: header });
         await client.sendMessage(deployerJid, payload);
         return;
       } catch (error) {
@@ -908,7 +927,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
     }
     const body = extractMessageText(original) || '[Message content could not be recovered]';
-    await client.sendMessage(deployerJid, { text: `${header}\n\n${body}` });
+    await client.sendMessage(deployerJid, {
+      text: `${header}\n\n📝 *Deleted content: *\n${body}`
+    });
   }
 
   function handleBaileysMessage(raw) {
