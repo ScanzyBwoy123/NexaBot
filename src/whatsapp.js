@@ -1068,7 +1068,10 @@ async function startWhatsApp(options = {}) {
     });
     registerMessageHandler(socket, commandEngine, {
       ...options,
-      onStatusMessage: raw => statusAdapter?.publish(raw)
+      onStatusMessage: raw => {
+        if (typeof options.isSessionAuthorized === 'function' && !options.isSessionAuthorized()) return;
+        statusAdapter?.publish(raw);
+      }
     });
 
     socket.ev.on('connection.update', update => {
