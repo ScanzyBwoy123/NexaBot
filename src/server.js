@@ -696,16 +696,31 @@ function createRequestHandler(options = {}) {
           return;
         }
         const existing = options.sessionManager.getSession(account.id);
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const sessionOptions = {
+          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine,
+          onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
+        };
+
+        // Only the designated main account may retry a failed session through
+        // this route. Reuse its existing credentials; never reset auth here.
+        const isMainAccount = account.id === 'f7d2c2cb-ea19-42de-a2ed-1de467a65624';
+        if (existing && isMainAccount && ['auth_failed', 'disconnected'].includes(existing.status)) {
+          const retryPromise = options.sessionManager.restartSession(sessionOptions);
+          retryPromise.catch(error => console.error('[Session] Main account safe retry failed:', {
+            accountId: account.id, message: error?.message
+          }));
+          sendJson(res, 202, { success: true, retrying: true, session: {
+            accountId: account.id, status: 'starting', credentialsReset: false
+          } });
+          return;
+        }
         if (existing) {
           sendJson(res, 200, { success: true, session: existing });
           return;
         }
-        const commandEngine = typeof options.createCommandEngine === 'function'
-          ? options.createCommandEngine({ account }) : options.commandEngine;
-        const startPromise = options.sessionManager.startSession({
-          accountId: account.id, phoneNumber: account.phoneNumber, commandEngine,
-          onUsageEvent: event => options.usageRecorder?.record(account.id, event?.metric, event?.increment)
-        });
+        const startPromise = options.sessionManager.startSession(sessionOptions);
         startPromise.catch(error => console.error('[Session] Background startup failed:', {
           accountId: account.id, message: error?.message
         }));
