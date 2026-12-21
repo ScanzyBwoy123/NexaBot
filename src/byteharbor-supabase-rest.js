@@ -73,6 +73,18 @@ function createByteHarborService(options = {}) {
     return Array.isArray(rows) ? rows[0] || null : null;
   }
 
+  async function updateCustomerBotStatus(botId, status) {
+    if (typeof botId !== 'string' || !/^[0-9a-f-]{36}$/i.test(botId) ||
+        !['connecting', 'connected', 'stopped', 'error'].includes(status)) {
+      throw new Error('Invalid ByteHarbor bot status update.');
+    }
+    const query = new URLSearchParams({ id: 'eq.' + botId });
+    return request('/rest/v1/byteharbor_customer_bots?' + query.toString(), {
+      method: 'PATCH',
+      body: JSON.stringify({ status, updated_at: new Date().toISOString() })
+    });
+  }
+
   async function confirmPairingAndClaimTrial({ botId, nexabotAccountId, verifiedPhone, phoneHash }) {
     if (!botId || !nexabotAccountId || !/^[1-9][0-9]{7,14}$/.test(verifiedPhone || '') ||
         !/^[a-f0-9]{64}$/.test(phoneHash || '')) {
@@ -89,7 +101,7 @@ function createByteHarborService(options = {}) {
     });
   }
 
-  return { verifyAccessToken, getCustomerBotForOwner, getSubscriptionForOwner, confirmPairingAndClaimTrial };
+  return { verifyAccessToken, getCustomerBotForOwner, getSubscriptionForOwner, updateCustomerBotStatus, confirmPairingAndClaimTrial };
 }
 
 module.exports = { createByteHarborService };
