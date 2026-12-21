@@ -726,6 +726,8 @@ function createRequestHandler(options = {}) {
         sendJson(res, 202, { success: true, session: options.sessionManager.getSession(account.id) || {
           accountId: account.id, status: 'starting'
         } });
+        return;
+      }
 
       if (req.method === 'POST' && route === '/session/re-pair') {
         if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
