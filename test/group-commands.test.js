@@ -70,7 +70,7 @@ test('.tagall requires explicit confirmation before mentioning members', async (
   assert.match(reply, /\.tagall confirm/);
 });
 
-test('.tagall sends one confirmed mention message for a group admin', async () => {
+test('.tagall sends one confirmed mention message for any deployed-bot user', async () => {
   const engine = createGroupEngine();
   let reply;
   const result = await engine.handle({
@@ -84,7 +84,7 @@ test('.tagall sends one confirmed mention message for a group admin', async () =
   assert.match(reply.text, /@233240000003/);
 });
 
-test('.tagall rejects non-administrators', async () => {
+test('.tagall allows non-administrators after explicit confirmation', async () => {
   const engine = createGroupEngine();
   let reply;
   await engine.handle({
@@ -92,7 +92,8 @@ test('.tagall rejects non-administrators', async () => {
     isGroupAdmin: false, groupMetadata,
     reply: async message => { reply = message; }
   });
-  assert.match(reply, /Only a group administrator/);
+  assert.equal(typeof reply, 'object');
+  assert.match(reply.text, /Attention everyone/);
 });
 
 test('.tagall refuses groups larger than 100 members', async () => {
@@ -241,7 +242,7 @@ test('Baileys admin check recognises a sender LID matching a participant phone n
   assert.match(sent?.[1]?.text || '', /Reverse identity check/);
 });
 
-test('Baileys admin check still rejects a mapped non-administrator', async () => {
+test('Baileys handler allows a mapped non-administrator to use confirmed tagall', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
   const engine = createGroupEngine();
@@ -281,7 +282,7 @@ test('Baileys admin check still rejects a mapped non-administrator', async () =>
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(sent?.[1]?.text || '', /Only a group administrator/);
+  assert.match(sent?.[1]?.text || '', /Must stay blocked/);
 });
 
 
