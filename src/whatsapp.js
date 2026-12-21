@@ -683,7 +683,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             ? { image: media, mimetype: image.mimetype || 'image/jpeg', ...(caption ? { caption } : {}) }
             : { video: media, mimetype: video.mimetype || 'video/mp4', ...(caption ? { caption } : {}) };
           try {
-            await client.sendMessage(chatId, payload, { quoted: sourceMessage });
+            await client.sendMessage(chatId, payload);
             return { sent: true };
           } catch (error) {
             handlers.onMediaDownloadError?.(error, quotedRaw);
