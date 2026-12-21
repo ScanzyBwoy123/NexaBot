@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const { createNexaBot } = require('./index');
 const { createAccountService, normalizePhoneNumber } = require('./accounts');
 const { createSupabaseService } = require('./supabase-rest');
+const { createByteHarborService } = require('./byteharbor-supabase-rest');
 const { startWhatsApp, requestPairingCode } = require('./whatsapp');
 const { createSessionManager } = require('./session-manager');
 
