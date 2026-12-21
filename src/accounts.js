@@ -83,14 +83,15 @@ function createAccountService(options = {}) {
       const byPhone = accounts.find(item => item.phoneNumber === phoneNumber);
       const byId = accounts.find(item => item.id === accountId);
 
-      if (byPhone && byPhone.id !== accountId) {
-        throw new Error('Phone number is already assigned to another NexaBot account.');
+      if (byPhone || byId) {
+        // Never adopt a legacy or unrelated account merely because its phone
+        // number or UUID matches. Idempotency is allowed only for the exact
+        // account previously created by this integration.
+        if (!byPhone || !byId || byPhone !== byId || byId.integration !== 'byteharbor') {
+          throw new Error('Phone number or account ID is already assigned to a different NexaBot account.');
+        }
+        return { created: false, account: { id: byId.id, phoneNumber: byId.phoneNumber, status: byId.status } };
       }
-      if (byId && byId.phoneNumber !== phoneNumber) {
-        throw new Error('Integration account ID is already assigned to another phone number.');
-      }
-      if (byId) return { created: false, account: { id: byId.id, phoneNumber: byId.phoneNumber, status: byId.status } };
-      if (byPhone) return { created: false, account: { id: byPhone.id, phoneNumber: byPhone.phoneNumber, status: byPhone.status } };
 
       const account = {
         id: accountId,
