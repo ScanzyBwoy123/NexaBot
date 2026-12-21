@@ -1104,3 +1104,53 @@ test('passes safe status automation diagnostics through to WhatsApp startup', as
   assert.equal(typeof mock.calls[0].options.onAutomationEvent, 'function');
   assert.equal(typeof mock.calls[0].options.onAutomationError, 'function');
 });
+
+
+test('holds an integrated session closed until entitlement is approved', async () => {
+  const mock = createMockStartWhatsApp();
+  let allowEntitlement;
+  const entitlement = new Promise(resolve => { allowEntitlement = resolve; });
+  const manager = createSessionManager({ startWhatsApp: mock.startWhatsApp });
+
+  await manager.startSession({
+    accountId: ACCOUNT_A,
+    commandEngine: { handle: async () => {} },
+    onAuthenticated: () => entitlement
+  });
+
+  const handlers = mock.calls[0].options;
+  assert.equal(handlers.isSessionAuthorized(), false);
+  const decision = handlers.onAuthenticated();
+  handlers.onReady();
+  assert.equal(manager.getSession(ACCOUNT_A).status, 'checking_entitlement');
+  assert.equal(handlers.isSessionAuthorized(), false);
+
+  allowEntitlement(true);
+  assert.equal(await decision, true);
+  assert.equal(handlers.isSessionAuthorized(), true);
+  assert.equal(manager.getSession(ACCOUNT_A).status, 'connected');
+  await manager.stopSession(ACCOUNT_A);
+});
+
+test('stops an integrated session when entitlement is denied', async () => {
+  const mock = createMockStartWhatsApp();
+  let denyEntitlement;
+  const entitlement = new Promise(resolve => { denyEntitlement = resolve; });
+  const manager = createSessionManager({ startWhatsApp: mock.startWhatsApp });
+
+  await manager.startSession({
+    accountId: ACCOUNT_A,
+    commandEngine: { handle: async () => {} },
+    onAuthenticated: () => entitlement
+  });
+
+  const handlers = mock.calls[0].options;
+  const decision = handlers.onAuthenticated();
+  handlers.onReady();
+  denyEntitlement(false);
+  assert.equal(await decision, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(handlers.isSessionAuthorized(), false);
+  assert.equal(manager.getSession(ACCOUNT_A), null);
+  assert.equal(mock.calls[0].client.destroyed, true);
+});
