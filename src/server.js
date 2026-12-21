@@ -1129,7 +1129,8 @@ async function restoreByteHarborSessions({
         continue;
       }
 
-      const localAccount = await accountService.registerIntegrationAccount(bot.whatsapp_number, accountId);
+      const registration = await accountService.registerIntegrationAccount(bot.whatsapp_number, accountId);
+      const localAccount = registration.account;
       const commandEngine = createCommandEngine({ account: localAccount });
       await sessionManager.startSession({
         accountId,
