@@ -823,7 +823,14 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     for (const [key, entry] of antideleteMessageCache) {
       if (now - entry.cachedAt > ANTIDELETE_CACHE_TTL_MS) antideleteMessageCache.delete(key);
     }
-    const entry = { raw, cachedAt: now, media: null, mediaPromise: null };
+    // Preserve the sender identity at receipt time, using the same
+    // participant-first priority as WA-AutoBot's Baileys adapter.
+    const senderJid = raw.key.participant ||
+      raw.key.participantPn ||
+      raw.key.participantAlt ||
+      raw.key.remoteJid ||
+      '';
+    const entry = { raw, senderJid, cachedAt: now, media: null, mediaPromise: null };
     antideleteMessageCache.set(cacheKey, entry);
     const content = unwrapMessageContent(raw.message);
     const mediaType = ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage']
@@ -877,8 +884,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     if (cached.mediaPromise) await cached.mediaPromise;
     const chatId = original.key.remoteJid;
     const senderCandidates = [
-      original.key.participantPn,
+      cached.senderJid,
       original.key.participant,
+      original.key.participantPn,
       original.key.participantAlt,
       ...(!chatId.endsWith('@g.us') ? [chatId] : [])
     ].filter(value => typeof value === 'string' && value.trim());
