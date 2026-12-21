@@ -3,6 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const {
   createRequestHandler,
   isByteHarborEntitled,
@@ -215,4 +218,62 @@ test('ByteHarbor entitlement reconciliation stops only mapped sessions without a
   assert.deepEqual(result, { checked: 1, stopped: 1 });
   assert.deepEqual(stopped, ['22222222-2222-4222-8222-222222222222']);
   assert.deepEqual(statusUpdates, [[BOT_ID, 'stopped']]);
+});
+
+
+test('restores a paired ByteHarbor session from its persistent auth directory', async () => {
+  const accountId = '22222222-2222-4222-8222-222222222222';
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nexabot-byteharbor-'));
+  const authDir = path.join(root, accountId, 'baileys');
+  await fs.mkdir(authDir, { recursive: true });
+  await fs.writeFile(path.join(authDir, 'creds.json'), JSON.stringify({
+    me: { id: '233201234567@s.whatsapp.net' }
+  }));
+
+  let startedOptions;
+  const statuses = [];
+  try {
+    const result = await require('../src/server').restoreByteHarborSessions({
+      authRootDir: root,
+      byteHarborService: {
+        listMappedCustomerBots: async () => [{
+          id: BOT_ID,
+          owner_id: 'customer-1',
+          whatsapp_number: '233201234567',
+          nexabot_account_id: accountId,
+          paired_at: '2026-12-21T10:00:00Z',
+          trial_expires_at: '2026-12-22T10:00:00Z'
+        }],
+        getSubscriptionForOwner: async () => null,
+        getCustomerBotForOwner: async () => ({
+          id: BOT_ID,
+          owner_id: 'customer-1',
+          trial_expires_at: '2026-12-22T10:00:00Z'
+        }),
+        updateCustomerBotStatus: async (id, status) => statuses.push([id, status])
+      },
+      accountService: {
+        registerIntegrationAccount: async (phone, id) => ({
+          created: false,
+          account: { id, phoneNumber: phone }
+        })
+      },
+      sessionManager: {
+        getSession: () => null,
+        startSession: async options => { startedOptions = options; return { status: 'starting' }; }
+      },
+      createCommandEngine: ({ account }) => {
+        assert.equal(account.id, accountId);
+        assert.equal(account.phoneNumber, '233201234567');
+        return { handle: async () => {} };
+      }
+    });
+
+    assert.deepEqual(result, { started: 1, skipped: 0 });
+    assert.equal(typeof startedOptions.onAuthenticated, 'function');
+    assert.equal(await startedOptions.onAuthenticated(), true);
+    assert.deepEqual(statuses, [[BOT_ID, 'connected']]);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 });
