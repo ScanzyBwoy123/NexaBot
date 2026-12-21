@@ -333,6 +333,18 @@ function createRequestHandler(options = {}) {
           }
           const account = await accountService.registerIntegrationAccount(phoneNumber, bot.id);
           const existingSession = options.sessionManager.getSession(account.account.id);
+          if (existingSession && ['connected', 'authenticated'].includes(existingSession.status)) {
+            const subscription = await options.byteHarborService.getSubscriptionForOwner(user.id);
+            if (!isByteHarborEntitled(bot, subscription)) {
+              await options.sessionManager.stopSession(account.account.id);
+              await options.byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+              sendJson(res, 403, {
+                success: false,
+                error: 'This bot has no active trial or paid subscription. Renew access before reconnecting.'
+              });
+              return;
+            }
+          }
           if (!existingSession) {
             const commandEngine = options.createCommandEngine({ account: {
               id: account.account.id,
