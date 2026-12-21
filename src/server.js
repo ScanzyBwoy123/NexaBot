@@ -1162,6 +1162,36 @@ async function restoreByteHarborSessions({
   return { started, skipped };
 }
 
+async function reconcileByteHarborEntitlements({ byteHarborService, sessionManager }) {
+  if (!byteHarborService || typeof byteHarborService.listMappedCustomerBots !== 'function') {
+    return { checked: 0, stopped: 0 };
+  }
+  const bots = await byteHarborService.listMappedCustomerBots();
+  let checked = 0;
+  let stopped = 0;
+
+  for (const bot of bots) {
+    const accountId = bot?.nexabot_account_id;
+    if (!accountId || !bot.paired_at || !sessionManager.getSession(accountId)) continue;
+    checked++;
+    try {
+      const subscription = await byteHarborService.getSubscriptionForOwner(bot.owner_id);
+      if (isByteHarborEntitled(bot, subscription)) continue;
+      await sessionManager.stopSession(accountId);
+      await byteHarborService.updateCustomerBotStatus?.(bot.id, 'stopped');
+      stopped++;
+      console.info('[ByteHarbor] Session stopped because entitlement expired:', {
+        botId: bot.id, accountId
+      });
+    } catch (error) {
+      console.warn('[ByteHarbor] Entitlement reconciliation failed for one bot:', {
+        botId: bot.id, accountId, message: error?.message
+      });
+    }
+  }
+  return { checked, stopped };
+}
+
 function startServer(options = {}) {
   const config = validateConfiguration(options);
   const dataDir = path.resolve(process.env.NEXABOT_DATA_DIR || process.env.NEXABOT_AUTH_DIR || '.nexabot-auth');
@@ -1194,6 +1224,18 @@ function startServer(options = {}) {
   server.on('close', () => { void usageRecorder.close(); });
 
   let expiryMonitor = null;
+  let byteHarborMonitor = null;
+  if (byteHarborService) {
+    const reconcile = () => reconcileByteHarborEntitlements({
+      byteHarborService, sessionManager
+    }).catch(error => {
+      console.warn('[ByteHarbor] Entitlement monitor failed:', error?.message);
+    });
+    byteHarborMonitor = setInterval(reconcile, 60 * 1000);
+    if (typeof byteHarborMonitor.unref === 'function') byteHarborMonitor.unref();
+    server.on('close', () => clearInterval(byteHarborMonitor));
+  }
+
   if (supabaseService && typeof supabaseService.listExpiredAccounts === 'function') {
     const suspendExpiredAccounts = async () => {
       const expiredAccounts = await supabaseService.listExpiredAccounts();
@@ -1278,4 +1320,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions, isByteHarborEntitled, restoreByteHarborSessions };
+module.exports = { startServer, validateConfiguration, createRequestHandler, isSubscriptionEligibleForAutoReconnect, hasSavedWhatsAppCredentials, restoreWhatsAppSessions, isByteHarborEntitled, restoreByteHarborSessions, reconcileByteHarborEntitlements };
