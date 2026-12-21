@@ -593,6 +593,28 @@ function createRequestHandler(options = {}) {
         return;
       }
 
+      if (req.method === 'POST' && route === '/admin/accounts/main-token') {
+        const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!expectedSecret) {
+          sendJson(res, 503, { success: false, error: 'Account administration is not configured.' });
+          return;
+        }
+        if (!match || !matchesStorageDiagnosticSecret(match[1], expectedSecret)) {
+          sendJson(res, 401, { success: false, error: 'Unauthorized.' });
+          return;
+        }
+        const account = await accountService.getAccount('f7d2c2cb-ea19-42de-a2ed-1de467a65624');
+        if (!account || account.phoneNumber !== '233554279349') {
+          sendJson(res, 404, { success: false, error: 'The designated main account was not found.' });
+          return;
+        }
+        const rotated = await accountService.rotateAccountToken(account.id);
+        sendJson(res, 200, { success: true, account: rotated.account, accessToken: rotated.accessToken });
+        return;
+      }
+
       if (req.method === 'GET' && route === '/accounts') {
         sendJson(res, 403, { success: false, error: 'Account listing is private.' });
         return;
@@ -807,6 +829,30 @@ function createRequestHandler(options = {}) {
         if (!account) return;
         if (account.id !== '36af0ab3-8015-447d-9025-afd2876292e8' || account.phoneNumber !== '233597650556') {
           sendJson(res, 403, { success: false, error: 'One-time re-pairing is restricted to the designated new test account.' });
+          return;
+        }
+        const commandEngine = typeof options.createCommandEngine === 'function'
+          ? options.createCommandEngine({ account }) : options.commandEngine;
+        const session = await options.sessionManager.restartSession({
+          accountId: account.id,
+          phoneNumber: account.phoneNumber,
+          commandEngine,
+          resetAuth: true
+        });
+        sendJson(res, 202, { success: true, session });
+        return;
+      }
+
+      if (req.method === 'POST' && route === '/session/re-pair-main') {
+        if (!options.sessionManager || (typeof options.createCommandEngine !== 'function' && !options.commandEngine)) {
+          sendJson(res, 503, { success: false, error: 'Session service is unavailable.' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        const account = await requireAccountAccess(body.accountId);
+        if (!account) return;
+        if (account.id !== 'f7d2c2cb-ea19-42de-a2ed-1de467a65624' || account.phoneNumber !== '233554279349') {
+          sendJson(res, 403, { success: false, error: 'One-time re-pairing is restricted to the designated main account.' });
           return;
         }
         const commandEngine = typeof options.createCommandEngine === 'function'
