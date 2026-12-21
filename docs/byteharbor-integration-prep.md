@@ -84,3 +84,24 @@ Never place a service-role key or HMAC secret in GitHub Pages code, repository f
 - Add a secure mapping operation that handles retries and concurrent bot creation.
 - Add the ByteHarbor entitlement RPC/API and atomic trial activation before enabling any customer routes.
 - Confirm Paystack webhook verification and idempotency against current ByteHarbor payment implementation.
+
+## Additional account-lifecycle findings (2026-12-21)
+
+The current implementation has two distinct NexaBot account stores:
+
+- NexaBot Supabase `nexabot.accounts` records, which hold auth-user ownership and subscription fields used by the legacy API and expiry monitor.
+- A local `accounts.json` registry under `NEXABOT_AUTH_DIR`, which holds the session account ID, normalized phone number, and a separate account token hash. The session manager uses the UUID as the identity for its isolated auth directory.
+
+The legacy `/accounts/register` route writes both stores and immediately creates a 72-hour NexaBot trial for ordinary accounts. It must not be used by ByteHarbor. A ByteHarbor integration must create a pending NexaBot account record with no NexaBot trial entitlement, then create the matching local registry entry using the same UUID. The new route must not issue or expose a NexaBot local access token to the browser.
+
+The local account service currently indexes accounts by phone number and serializes writes within one process. It has no ByteHarbor owner mapping and no explicit create-with-supplied-ID operation. Before adding routes, implement a narrowly scoped, idempotent operation that:
+
+1. Checks whether the ByteHarbor bot already has a NexaBot account mapping.
+2. Refuses to reuse an unrelated legacy account merely because its phone number matches.
+3. Creates the NexaBot Supabase pending record and local registry entry with the same UUID, with safe compensation/retry behavior if either store write fails.
+4. Prevents a phone number or NexaBot UUID from being mapped to multiple ByteHarbor bots.
+5. Does not activate a NexaBot trial or expose the local token hash/token.
+
+The credential callback change in this preparation branch now gates notification on Baileys marking credentials as registered and the queued credential save completing. This is a stronger signal than the previous callback, but it still requires an integration test using a dedicated test WhatsApp account before it is treated as the final production pairing event.
+
+The ByteHarbor migration currently assumes `whatsapp_number` is stored as normalized international digits without a leading plus, matching NexaBot's `normalizePhoneNumber()` behavior. Verify that assumption against the customer onboarding form and any existing records before applying the migration. Do not rewrite existing customer numbers automatically.
