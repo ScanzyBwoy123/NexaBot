@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULT_ABUSE_SETTINGS = Object.freeze({ enabled: false });
+const DEFAULT_ABUSE_SETTINGS = Object.freeze({ enabled: true });
 const ABUSE_WINDOW_MS = 10 * 60 * 1000;
 const REPEAT_WINDOW_MS = 60 * 1000;
 const MAX_TRACKED_SENDERS = 2000;
@@ -17,7 +17,7 @@ function readAbuseSettings(settingsFile) {
   if (!settingsFile) return { ...DEFAULT_ABUSE_SETTINGS };
   try {
     const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
-    return { enabled: settings?.abuse?.enabled === true };
+    return { enabled: settings?.abuse?.enabled !== false };
   } catch (error) {
     if (error.code === 'ENOENT' || error instanceof SyntaxError) return { ...DEFAULT_ABUSE_SETTINGS };
     throw error;
