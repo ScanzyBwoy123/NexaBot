@@ -71,10 +71,10 @@ test('.tagall sends each member separately with details and no-photo fallback', 
   assert.equal(result.ok, true);
   assert.equal(replies.length, 3);
   assert.match(replies[0].text, /Meeting starts now/);
-  assert.match(replies[0].text, /Group member 1\\/3/);
+  assert.ok(replies[0].text.includes('Group member 1/3'));
   assert.match(replies[0].text, /Name: Unknown member/);
   assert.match(replies[0].text, /😂 LOL 😂 NO PF/);
-  assert.match(replies[1].text, /Group member 2\\/3/);
+  assert.ok(replies[1].text.includes('Group member 2/3'));
   assert.match(replies[2].text, /@233240000003/);
   assert.deepEqual(replies.map(item => item.mentions), groupMetadata.participants.map(item => [item.id]));
 });
