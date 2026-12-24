@@ -705,6 +705,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         isGroup,
         groupMetadata,
         isGroupAdmin,
+        getProfilePictureUrl: async jid => {
+          if (typeof client.profilePictureUrl !== 'function') {
+            throw new Error('WhatsApp profile-picture lookup is unavailable.');
+          }
+          return client.profilePictureUrl(jid, 'image');
+        },
         blockContact: async jid => {
           if (typeof client.updateBlockStatus !== 'function') {
             throw new Error('WhatsApp contact blocking is unavailable.');
