@@ -328,7 +328,7 @@ function createCommands(options = {}) {
         };
         break;
       case 'tagall':
-        execute = async ({ args, isGroup, groupMetadata }) => {
+        execute = async ({ args, isGroup, groupMetadata, getProfilePictureUrl, reply }) => {
           if (!isGroup || !groupMetadata) {
             return { message: 'This command can only be used in a WhatsApp group.' };
           }
@@ -337,19 +337,71 @@ function createCommands(options = {}) {
           if (participants.length > 100) {
             return { message: 'For safety, .tagall is limited to groups with 100 members or fewer.' };
           }
-          const mentionable = participants.filter(participant => typeof participant.id === 'string' && participant.id.includes('@'));
+          const mentionable = participants.filter(participant =>
+            typeof (participant.id || participant.phoneNumber || participant.lid) === 'string' &&
+            (participant.id || participant.phoneNumber || participant.lid).includes('@')
+          );
           if (!mentionable.length) return { message: 'No mentionable group members were found.' };
+          if (typeof getProfilePictureUrl !== 'function' || typeof reply !== 'function') {
+            return { message: 'Member profile delivery is unavailable right now.' };
+          }
+
           const customText = args.join(' ').trim();
-          const lines = mentionable.map(participant => {
-            const number = participant.id.split('@')[0].split(':')[0];
-            return `@${number}`;
-          });
-          return {
-            message: {
-              text: [customText || '📢 Attention everyone!', ...lines].join('\n'),
-              mentions: mentionable.map(participant => participant.id)
+          const groupName = groupMetadata.subject || 'This group';
+          for (let index = 0; index < mentionable.length; index++) {
+            const participant = mentionable[index];
+            const jid = participant.id || participant.phoneNumber || participant.lid;
+            const phoneJid = [participant.phoneNumber, participant.id, participant.lid]
+              .find(value => typeof value === 'string' && /@(s\.whatsapp\.net|c\.us)$/i.test(value));
+            const number = phoneJid ? phoneJid.split('@')[0].split(':')[0] : 'Not available';
+            const displayName = [participant.name, participant.notify, participant.verifiedName]
+              .find(value => typeof value === 'string' && value.trim())?.trim() || 'Unknown member';
+            const role = participant.admin === 'superadmin'
+              ? 'Group owner / admin'
+              : participant.admin === 'admin' ? 'Group admin' : 'Member';
+            const mentionNumber = number === 'Not available'
+              ? jid.split('@')[0].split(':')[0]
+              : number;
+            const caption = [
+              index === 0 && customText ? customText : '',
+              '👤 *Group member ' + (index + 1) + '/' + mentionable.length + '*',
+              'Name: ' + displayName,
+              'Number: ' + number,
+              'Role: ' + role,
+              'Group: ' + groupName,
+              'WhatsApp: @' + mentionNumber
+            ].filter(Boolean).join('\n');
+
+            let photoBuffer = null;
+            const lookupIds = [...new Set([participant.id, participant.phoneNumber, participant.lid]
+              .filter(value => typeof value === 'string' && value.includes('@')))];
+            for (const lookupId of lookupIds) {
+              try {
+                const photoUrl = await getProfilePictureUrl(lookupId);
+                if (typeof photoUrl !== 'string' || !photoUrl.startsWith('https://')) continue;
+                const response = await fetch(photoUrl, { signal: AbortSignal.timeout(8000) });
+                if (!response.ok) continue;
+                const contentType = response.headers.get('content-type') || '';
+                if (!contentType.toLowerCase().startsWith('image/')) continue;
+                const declaredSize = Number(response.headers.get('content-length') || 0);
+                if (declaredSize > 4 * 1024 * 1024) continue;
+                const buffer = Buffer.from(await response.arrayBuffer());
+                if (buffer.length > 0 && buffer.length <= 4 * 1024 * 1024) {
+                  photoBuffer = buffer;
+                  break;
+                }
+              } catch {
+                // Unavailable or private profile pictures use the fallback.
+              }
             }
-          };
+
+            if (photoBuffer) {
+              await reply({ image: photoBuffer, caption, mentions: [jid] });
+            } else {
+              await reply({ text: caption + '\n😂 LOL 😂 NO PF', mentions: [jid] });
+            }
+          }
+          return { handled: true };
         };
         break;
       case 'report':
