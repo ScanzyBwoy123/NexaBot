@@ -47,6 +47,7 @@
     .auth-status.error{background:#4a2224;color:#ffd9d9}
     .account-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px;color:var(--muted);font-size:12px}
     .account-bar button{width:auto;min-height:34px;margin:0;padding:0 12px;background:#20483b;color:#effff7;border:1px solid #39745e;font-size:12px}
+    .account-bar .portal-link{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:0 12px;border-radius:9px;background:#20d6a0;color:#04251a;text-decoration:none;font-size:12px;font-weight:800}
     footer{text-align:center;color:#77958a;font-size:12px;margin-top:19px}
     @media(max-width:420px){body{padding:18px}.panel{padding:21px}}
   </style>
@@ -75,6 +76,7 @@
   <section class="panel" id="pairingPanel" hidden>
     <div class="account-bar">
       <span id="signedInEmail">Signed in</span>
+      <a class="portal-link" href="https://scanzybwoy123.github.io/byteharbor/customer.html">Customer portal</a>
       <button id="signOutButton" type="button">Sign out</button>
     </div>
     <h2>Pair your WhatsApp</h2>
