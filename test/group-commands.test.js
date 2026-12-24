@@ -59,18 +59,24 @@ test('.admins returns administrator mentions only', async () => {
   assert.match(reply.text, /@233240000002/);
 });
 
-test('.tagall executes immediately without confirmation', async () => {
+test('.tagall sends each member separately with details and no-photo fallback', async () => {
   const engine = createGroupEngine();
-  let reply;
+  const replies = [];
   const result = await engine.handle({
-    text: '.tagall Meeting starts now', senderId: '233240000001',
-    isGroup: true, isGroupAdmin: true, groupMetadata,
-    reply: async message => { reply = message; }
+    text: '.tagall Meeting starts now', senderId: '233240000003',
+    isGroup: true, groupMetadata,
+    getProfilePictureUrl: async () => null,
+    reply: async message => { replies.push(message); }
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(reply.mentions, groupMetadata.participants.map(item => item.id));
-  assert.match(reply.text, /Meeting starts now/);
-  assert.match(reply.text, /@233240000003/);
+  assert.equal(replies.length, 3);
+  assert.match(replies[0].text, /Meeting starts now/);
+  assert.match(replies[0].text, /Group member 1\\/3/);
+  assert.match(replies[0].text, /Name: Unknown member/);
+  assert.match(replies[0].text, /😂 LOL 😂 NO PF/);
+  assert.match(replies[1].text, /Group member 2\\/3/);
+  assert.match(replies[2].text, /@233240000003/);
+  assert.deepEqual(replies.map(item => item.mentions), groupMetadata.participants.map(item => [item.id]));
 });
 
 test('.tagall refuses groups larger than 100 members', async () => {
@@ -97,7 +103,7 @@ test('Baileys handler fetches group metadata and sends real mentions', async () 
   const engine = createGroupEngine();
   const ev = new EventEmitter();
   let metadataRequestedFor;
-  let sent;
+  const sent = [];
   const client = {
     ev,
     user: { id: '233240000099@s.whatsapp.net' },
@@ -106,7 +112,7 @@ test('Baileys handler fetches group metadata and sends real mentions', async () 
       return groupMetadata;
     },
     sendMessage: async (...args) => {
-      sent = args;
+      sent.push(args);
       return { key: { id: 'group-command-reply' } };
     }
   };
@@ -127,9 +133,10 @@ test('Baileys handler fetches group metadata and sends real mentions', async () 
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(metadataRequestedFor, '120363000000000001@g.us');
-  assert.equal(sent[0], '120363000000000001@g.us');
-  assert.deepEqual(sent[1].mentions, groupMetadata.participants.map(item => item.id));
-  assert.match(sent[1].text, /Test notice/);
+  assert.equal(sent.length, 3);
+  assert.ok(sent.every(item => item[0] === '120363000000000001@g.us'));
+  assert.deepEqual(sent.map(item => item[1].mentions), groupMetadata.participants.map(item => [item.id]));
+  assert.match(sent[0][1].text, /Test notice/);
 });
 
 test('Baileys admin check recognises a sender phone number matching a participant LID', async () => {
@@ -141,7 +148,7 @@ test('Baileys admin check recognises a sender phone number matching a participan
     lid: '123456789012345@lid',
     pn: '233240000001@s.whatsapp.net'
   };
-  let sent;
+  const sent = [];
   const client = {
     ev,
     user: { id: '233240000099@s.whatsapp.net' },
@@ -154,7 +161,7 @@ test('Baileys admin check recognises a sender phone number matching a participan
         { id: '233240000003@s.whatsapp.net', admin: null }
       ]
     }),
-    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-lid-phone' } }; }
+    sendMessage: async (...args) => { sent.push(args); return { key: { id: 'tagall-lid-phone' } }; }
   };
   registerMessageHandler(client, engine);
   ev.emit('messages.upsert', {
@@ -172,8 +179,9 @@ test('Baileys admin check recognises a sender phone number matching a participan
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(sent?.[0], '120363000000000001@g.us');
-  assert.match(sent?.[1]?.text || '', /Identity check/);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0][0], '120363000000000001@g.us');
+  assert.match(sent[0][1].text, /Identity check/);
 });
 
 test('Baileys admin check recognises a sender LID matching a participant phone number', async () => {
@@ -185,7 +193,7 @@ test('Baileys admin check recognises a sender LID matching a participant phone n
     lid: '123456789012345@lid',
     pn: '233240000001@s.whatsapp.net'
   };
-  let sent;
+  const sent = [];
   const client = {
     ev,
     user: { id: '233240000099@s.whatsapp.net' },
@@ -198,7 +206,7 @@ test('Baileys admin check recognises a sender LID matching a participant phone n
         { id: '233240000003@s.whatsapp.net', admin: null }
       ]
     }),
-    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-lid-phone-reverse' } }; }
+    sendMessage: async (...args) => { sent.push(args); return { key: { id: 'tagall-lid-phone-reverse' } }; }
   };
   registerMessageHandler(client, engine);
   ev.emit('messages.upsert', {
@@ -215,11 +223,12 @@ test('Baileys admin check recognises a sender LID matching a participant phone n
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(sent?.[0], '120363000000000001@g.us');
-  assert.match(sent?.[1]?.text || '', /Reverse identity check/);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0][0], '120363000000000001@g.us');
+  assert.match(sent[0][1].text, /Reverse identity check/);
 });
 
-test('Baileys handler allows a mapped non-administrator to use tagall immediately', async () => {
+test('Baileys handler allows a mapped non-administrator to use tagall', async () => {
   const { EventEmitter } = require('node:events');
   const { registerMessageHandler } = require('../src/whatsapp');
   const engine = createGroupEngine();
@@ -228,7 +237,7 @@ test('Baileys handler allows a mapped non-administrator to use tagall immediatel
     lid: '123456789012345@lid',
     pn: '233240000001@s.whatsapp.net'
   };
-  let sent;
+  const sent = [];
   const client = {
     ev,
     user: { id: '233240000099@s.whatsapp.net' },
@@ -241,7 +250,7 @@ test('Baileys handler allows a mapped non-administrator to use tagall immediatel
         { id: '233240000002@s.whatsapp.net', admin: 'admin' }
       ]
     }),
-    sendMessage: async (...args) => { sent = args; return { key: { id: 'tagall-non-admin' } }; }
+    sendMessage: async (...args) => { sent.push(args); return { key: { id: 'tagall-non-admin' } }; }
   };
   registerMessageHandler(client, engine);
   ev.emit('messages.upsert', {
@@ -259,7 +268,9 @@ test('Baileys handler allows a mapped non-administrator to use tagall immediatel
   });
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
-  assert.match(sent?.[1]?.text || '', /Only group administrators can use \.tagall/);
+  assert.equal(sent.length, 2);
+  assert.match(sent[0][1].text, /Must stay blocked/);
+  assert.deepEqual(sent.map(item => item[1].mentions.length), [1, 1]);
 });
 
 
