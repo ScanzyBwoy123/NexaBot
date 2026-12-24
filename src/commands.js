@@ -32,7 +32,7 @@ const plannedCommands = [
   ['help', 'Explain command usage.', 'deployer'],
   ['groupinfo', 'Show group information.', 'deployer'],
   ['admins', 'List group administrators.', 'deployer'],
-  ['tagall', 'Mention group members.', 'deployer'],
+  ['tagall', 'Mention group members.', 'public'],
   ['clear', 'Clear this account\'s temporary command cooldowns.', 'owner'],
   ['report', 'Submit a bot report.', 'deployer'],
   ['setprefix', 'Change this account command prefix.', 'deployer'],
