@@ -63,7 +63,7 @@ if (
 ) {
   throw new Error('Invalid cooldown value.');
 }
-    if (!['owner', 'developer', 'deployer'].includes(command.permission)) {
+    if (!['owner', 'developer', 'deployer', 'public'].includes(command.permission)) {
       throw new Error(`Invalid permission for ${name}.`);
     }
 
@@ -204,7 +204,9 @@ const isDeveloper = access.isDeveloper;
 const isOwner = access.isOwner;
 
 // Owner-level commands are restricted to the configured Owner.
-if (command.permission === 'owner' && !isOwner) {
+if (command.permission === 'public') {
+  // Public commands are available to every sender; command handlers must enforce their own context rules.
+} else if (command.permission === 'owner' && !isOwner) {
   await send('This command is restricted to the NexaBot owner.');
   return { handled: true, ok: false, code: 'OWNER_ONLY' };
 }
