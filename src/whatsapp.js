@@ -1019,6 +1019,23 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       const audio = content.audioMessage;
       const messageId = raw.key.id;
       if (audio && !fromMe && messageId && !processingAudioMessages.has(messageId)) {
+        let autoTranscriptEnabled = false;
+        try {
+          const settingsFile = commandEngine.settingsFile;
+          if (settingsFile && fs.existsSync(settingsFile)) {
+            const savedSettings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+            autoTranscriptEnabled = savedSettings?.autoTranscript === true;
+          }
+        } catch (error) {
+          console.warn('[WhatsApp] Could not read auto-transcript setting; leaving voice note untouched:', error.message);
+        }
+        if (!autoTranscriptEnabled) {
+          console.info('[WhatsApp] Voice note received; auto-transcript is OFF.', {
+            clientId: client.nexabotAuth?.clientId || null,
+            messageId
+          });
+          return;
+        }
         processingAudioMessages.add(messageId);
         try {
           const media = await downloadMediaMessage(raw, 'buffer', {}, {
