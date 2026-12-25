@@ -8,7 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createNexaBot } = require('../src');
 const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS, chooseAutoLikeEmoji } = require('../src/status-automation');
-const { createStatusEngine, createStatusClientAdapter, AUTO_REACTION_EMOJIS } = require('../src/status-engine');
+const { createStatusEngine, createStatusClientAdapter } = require('../src/status-engine');
 
 function temporarySettingsFile() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-status-'));
@@ -122,7 +122,7 @@ test('WA-AutoBot-style worker privately processes a status and sends one dynamic
 
     assert.equal(sent.length, 1, 'message and message_create must be deduplicated');
     assert.equal(sent[0][0], 'status@broadcast');
-    assert.ok(AUTO_REACTION_EMOJIS.includes(sent[0][1].react.text));
+    assert.ok(AUTO_LIKE_EMOJIS.includes(sent[0][1].react.text));
     assert.equal(socket.viewed[0].id, 'status-001');
     assert.equal(sent[0][1].react.key.id, 'status-001');
     assert.deepEqual(sent[0][2], {
@@ -159,7 +159,7 @@ test('status worker ignores own statuses and stops cleanly', async () => {
   }
 });
 
-test('AutoReact configured emoji is used when AutoLike is disabled', async () => {
+test('AutoReact uses the shared rotating emoji pool when AutoLike is disabled', async () => {
   const temp = temporarySettingsFile();
   const sent = [];
   try {
