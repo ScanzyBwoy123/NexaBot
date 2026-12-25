@@ -1,7 +1,7 @@
 'use strict';
 
-const DEFAULT_TRANSCRIPTION_ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
-const DEFAULT_TRANSCRIPTION_MODEL = 'gpt-4o-mini-transcribe';
+const DEFAULT_TRANSCRIPTION_ENDPOINT = 'https://api.groq.com/openai/v1/audio/transcriptions';
+const DEFAULT_TRANSCRIPTION_MODEL = 'whisper-large-v3-turbo';
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 
 function audioExtension(mimetype = '') {
@@ -22,14 +22,14 @@ function audioExtension(mimetype = '') {
 }
 
 function createAudioTranscriber(options = {}) {
-  const apiKey = options.apiKey || process.env.OPENAI_API_KEY || '';
-  const endpoint = options.endpoint || DEFAULT_TRANSCRIPTION_ENDPOINT;
+  const apiKey = options.apiKey || process.env.GROQ_API_KEY || '';
+  const endpoint = options.endpoint || process.env.NEXABOT_TRANSCRIPTION_ENDPOINT || DEFAULT_TRANSCRIPTION_ENDPOINT;
   const model = options.model || process.env.NEXABOT_TRANSCRIPTION_MODEL || DEFAULT_TRANSCRIPTION_MODEL;
   const fetchImpl = options.fetch || globalThis.fetch;
 
   return async function transcribeAudio({ buffer, mimetype = 'audio/ogg', filename } = {}) {
     if (!apiKey) {
-      const error = new Error('Voice transcription is not configured. Add OPENAI_API_KEY to the NexaBot service environment.');
+      const error = new Error('Voice transcription is not configured. Add GROQ_API_KEY to the NexaBot service environment.');
       error.code = 'TRANSCRIPTION_NOT_CONFIGURED';
       throw error;
     }
