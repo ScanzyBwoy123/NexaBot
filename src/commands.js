@@ -6,6 +6,7 @@ const { readStatusAutomationSettings, updateStatusAutomationSettings, validReact
 const { readAntideleteSettings, updateAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, updateAbuseSettings } = require('./abuse');
 const { listSavedStatuses, clearSavedStatuses } = require('./status-saver');
+const { isStatusMonitorEnabled, updateStatusMonitorEnabled } = require('./status-monitor');
 
 const plannedCommands = [
   ['ai', 'Ask the AI a question when explicitly requested.', 'deployer'],
@@ -14,6 +15,7 @@ const plannedCommands = [
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
   ['autosave', 'Automatically save status photos and videos from everyone.', 'deployer'],
+  ['statusmonitor', 'Send the owner a report of viewers of their own WhatsApp statuses.', 'deployer'],
   ['statuslist', 'List recently saved WhatsApp statuses.', 'deployer'],
   ['statusclear', 'Delete saved WhatsApp status media.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
@@ -49,7 +51,7 @@ const activeCommands = new Set([
   'ai', 'autotranscript',
   'bot', 'settings', 'mission', 'about', 'support', 'privacy', 'terms', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'autosave', 'statuslist', 'statusclear', 'antidelete', 'abuse', 'vv'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'autosave', 'statusmonitor', 'statuslist', 'statusclear', 'antidelete', 'abuse', 'vv'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -265,6 +267,24 @@ function createCommands(options = {}) {
             return { message: `✅ Auto Status Saver is now ${updated.autoSave ? 'ON' : 'OFF'}.\n${updated.autoSave ? 'New photo and video statuses from everyone will be saved automatically.' : 'Automatic status saving has been paused.'}` };
           } catch (error) {
             return { message: error.message || 'Could not save Auto Status Saver settings.' };
+          }
+        };
+        break;
+      case 'statusmonitor':
+        execute = async ({ args }) => {
+          const requested = (args[0] || '').toLowerCase();
+          const enabled = isStatusMonitorEnabled(options.settingsFile);
+          if (!requested) {
+            return { message: `📊 *Status Monitor*\\nStatus: ${enabled ? 'ON' : 'OFF'}\\nUsage: ${getPrefix()}statusmonitor on|off\\nWhen ON, NexaBot sends the owner a private viewer report shortly before each status expires.` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: `Usage: ${getPrefix()}statusmonitor on|off` };
+          }
+          try {
+            const updated = updateStatusMonitorEnabled(options.settingsFile, requested === 'on');
+            return { message: `✅ Status Monitor is now ${updated ? 'ON' : 'OFF'}.${updated ? '\\nViewer reports will be sent to the configured owner's DM.' : '\\nStatus viewer reports are paused.'}` };
+          } catch (error) {
+            return { message: error.message || 'Could not save Status Monitor settings.' };
           }
         };
         break;
