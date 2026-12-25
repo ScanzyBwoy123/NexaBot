@@ -42,7 +42,7 @@ test('status automation defaults start automatically and keep separate emoji def
   assert.deepEqual(readStatusAutomationSettings(null), {
     autoView: true,
     autoLike: true,
-    autoSave: false,
+    autoSave: true,
     autoLikeEmoji: '❤️',
     autoReact: true,
     autoReactEmoji: '🔥'
@@ -57,6 +57,7 @@ test('partial saved status settings retain WA-AutoBot-style enabled defaults', (
     assert.equal(settings.autoLike, false);
     assert.equal(settings.autoView, true);
     assert.equal(settings.autoReact, true);
+    assert.equal(settings.autoSave, true);
   } finally {
     temp.cleanup();
   }
@@ -78,7 +79,7 @@ test('status automation commands persist independent toggles and emoji values', 
     assert.deepEqual(readStatusAutomationSettings(temp.file), {
       autoView: true,
       autoLike: true,
-      autoSave: false,
+      autoSave: true,
       autoLikeEmoji: '💚',
       autoReact: true,
       autoReactEmoji: '🔥'
