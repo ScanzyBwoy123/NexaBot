@@ -20,6 +20,7 @@ const { createIdentityResolver } = require('./core/identityResolver');
 const { createStatusEngine, createStatusClientAdapter } = require('./status-engine');
 const { readAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, createAbuseTracker } = require('./abuse');
+const { createAudioTranscriber } = require('./audio-transcription');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -510,6 +511,12 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
   const ANTIDELETE_CACHE_LIMIT = 1000;
   const ANTIDELETE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
   const abuseTracker = createAbuseTracker();
+  const processingAudioMessages = new Set();
+  const transcribeAudio = handlers.transcribeAudio || createAudioTranscriber({
+    apiKey: handlers.openAIApiKey,
+    model: handlers.transcriptionModel,
+    fetch: handlers.transcriptionFetch
+  });
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -999,19 +1006,69 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     });
   }
 
-  function handleBaileysMessage(raw) {
+  async function handleBaileysMessage(raw) {
     if (!raw?.key?.remoteJid || !raw.message) return;
     const fromMe = Boolean(raw.key.fromMe);
     const chatId = raw.key.remoteJid;
     const sender = fromMe
       ? (client.user?.id || raw.key.participant || chatId)
       : (raw.key.participantPn || raw.key.participant || chatId);
+    const content = unwrapMessageContent(raw.message);
     const body = extractMessageText(raw);
     if (!body) {
+      const audio = content.audioMessage;
+      const messageId = raw.key.id;
+      if (audio && !fromMe && messageId && !processingAudioMessages.has(messageId)) {
+        processingAudioMessages.add(messageId);
+        try {
+          const media = await downloadMediaMessage(raw, 'buffer', {}, {
+            logger: pino({ level: 'silent' }),
+            reuploadRequest: typeof client.updateMediaMessage === 'function'
+              ? client.updateMediaMessage.bind(client)
+              : undefined
+          });
+          if (!Buffer.isBuffer(media) || media.length === 0) {
+            throw new Error('WhatsApp returned an empty voice note.');
+          }
+          if (media.length > 25 * 1024 * 1024) {
+            await client.sendMessage(chatId, { text: '🎙️ That voice note is too large to transcribe. Please send one under 25 MB.' });
+            return;
+          }
+          const transcript = await transcribeAudio({
+            buffer: media,
+            mimetype: audio.mimetype || 'audio/ogg',
+            filename: audio.fileName
+          });
+          console.info('[WhatsApp] Voice note transcribed:', {
+            clientId: client.nexabotAuth?.clientId || null,
+            messageId,
+            transcriptLength: transcript.length
+          });
+          await handleBaileysMessage({
+            ...raw,
+            message: { conversation: transcript }
+          });
+        } catch (error) {
+          const notConfigured = error?.code === 'TRANSCRIPTION_NOT_CONFIGURED';
+          console.warn('[WhatsApp] Voice-note transcription failed:', {
+            clientId: client.nexabotAuth?.clientId || null,
+            messageId,
+            reason: notConfigured ? 'transcription_not_configured' : 'transcription_failed',
+            message: error?.message || 'Unknown transcription error'
+          });
+          const reply = notConfigured
+            ? '🎙️ I received your voice note, but voice transcription is not enabled yet. The NexaBot admin needs to add OPENAI_API_KEY to the service environment.'
+            : `🎙️ I couldn't transcribe that voice note. ${error?.message || 'Please try again or send it as text.'}`;
+          try { await client.sendMessage(chatId, { text: reply }); } catch {}
+        } finally {
+          processingAudioMessages.delete(messageId);
+        }
+        return;
+      }
       console.info('[WhatsApp] Message event received without readable text:', {
         clientId: client.nexabotAuth?.clientId || null,
         fromMe,
-        messageType: Object.keys(unwrapMessageContent(raw.message)).slice(0, 4)
+        messageType: Object.keys(content).slice(0, 4)
       });
       return;
     }
@@ -1089,7 +1146,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
               if (hasMedia) handlers.onUsageEvent?.({ metric: 'media_received', increment: 1 });
             } catch {}
           }
-          handleBaileysMessage(message);
+          void handleBaileysMessage(message).catch(error => {
+            handlers.onMessageError?.(error, message);
+          });
         }
       }
     });
