@@ -3,6 +3,7 @@
 const { EventEmitter } = require('node:events');
 const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS } = require('./status-automation');
 const { saveStatus } = require('./status-saver');
+const AUTO_REACTION_EMOJIS = AUTO_LIKE_EMOJIS;
 
 function createStatusClientAdapter(socket) {
   const client = new EventEmitter();
