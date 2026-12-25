@@ -173,7 +173,8 @@ test('AutoReact configured emoji is used when AutoLike is disabled', async () =>
     }));
     const socket = {
       user: { id: '233240000888@s.whatsapp.net' },
-      sendMessage: async (...args) => sent.push(args)
+      sendMessage: async (...args) => sent.push(args),
+      readMessages: async keys => { socket.viewed = keys; }
     };
     const adapter = createStatusClientAdapter(socket);
     const engine = createStatusEngine();
