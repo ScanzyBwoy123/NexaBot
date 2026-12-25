@@ -5,8 +5,8 @@ const { readStatusAutomationSettings } = require('./status-automation');
 const { saveStatus } = require('./status-saver');
 
 const AUTO_REACTION_EMOJIS = Object.freeze([
-  '❤️', '😍', '🔥', '😂', '🥰', '👏', '💯', '💕',
-  '🤩', '😘', '🙌', '😊', '💖', '😮', '✨', '👍'
+  '💕', '❤️', '💘', '😘', '😍', '🥰', '😂', '😍', '😇', '😅', '🫶', '👏', '🙏', '💋',
+  '🐢', '🐍', '🕸️', '🦂', '🐎', '🌹', '🔥', '⭐️', '🌎', '🍏', '🍇', '🤸‍♀️', '✈️', '🧨'
 ]);
 
 function createStatusClientAdapter(socket) {
@@ -26,6 +26,12 @@ function createStatusClientAdapter(socket) {
       fromMe: key.fromMe === true,
       isStatus: true,
       id: { id: key.id || '', _serialized: [Boolean(key.fromMe), key.remoteJid, key.id, participant].join('_') },
+      view: async () => {
+        if (typeof socket?.readMessages !== 'function') {
+          throw new Error('WhatsApp status view receipt is unavailable.');
+        }
+        return socket.readMessages([key]);
+      },
       react: async emoji => {
         if (!key.id || !participant) {
           throw new Error('Status reaction requires status ID and owner participant.');
@@ -132,9 +138,9 @@ class StatusEngine {
       return false;
     }
 
-    const reaction = settings.autoLike
+    const reaction = settings.autoLike || settings.autoReact
       ? this.nextEmoji(worker)
-      : settings.autoReact ? settings.autoReactEmoji : null;
+      : null;
 
     this.emit(worker, 'status_received', {
       autoViewEnabled: settings.autoView,
@@ -155,10 +161,16 @@ class StatusEngine {
       }
     }
 
-    // Match WA-AutoBot: AutoView processes the status locally and does not
-    // send a read receipt, so the account is not added to the viewer list.
     if (settings.autoView) {
-      this.emit(worker, 'action_succeeded', { action: 'view_private' });
+      try {
+        if (typeof message.view !== 'function') {
+          throw new Error('Status view adapter is unavailable.');
+        }
+        await message.view();
+        this.emit(worker, 'action_succeeded', { action: 'view' });
+      } catch (error) {
+        this.report(worker, error, 'view');
+      }
     }
 
     if (reaction) {
