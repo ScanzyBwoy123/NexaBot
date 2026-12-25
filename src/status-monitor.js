@@ -48,6 +48,7 @@ function createStatusMonitor(options = {}) {
   let closed = false;
 
   function persist() {
+    if (!settingsFile) return;
     const settings = readSettings(settingsFile);
     settings.statusMonitorRecords = [...records.values()].slice(-MAX_TRACKED_STATUSES);
     writeSettings(settingsFile, settings);
