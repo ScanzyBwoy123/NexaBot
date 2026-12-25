@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DEFAULT_ABUSE_SETTINGS = Object.freeze({ enabled: true });
+const DEFAULT_ABUSE_SETTINGS = Object.freeze({ enabled: false });
 const ABUSE_WINDOW_MS = 10 * 60 * 1000;
 const REPEAT_WINDOW_MS = 60 * 1000;
 const MAX_TRACKED_SENDERS = 2000;
