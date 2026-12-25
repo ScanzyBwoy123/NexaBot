@@ -1293,9 +1293,11 @@ async function startWhatsApp(options = {}) {
     async destroy() {
       stopped = true;
       statusEngine.stop(clientId);
+      activeSocket?.nexabotStatusMonitor?.stop?.();
       statusAdapter = null;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = null;
+      activeSocket?.nexabotStatusMonitor?.stop?.();
       if (activeSocket && typeof activeSocket.end === 'function') {
         activeSocket.end(undefined);
       }
