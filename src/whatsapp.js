@@ -1236,6 +1236,7 @@ async function startWhatsApp(options = {}) {
         reconnectAttempts = 0;
         statusEngine.start(clientId, statusAdapter, {
           settingsFile: commandEngine.settingsFile,
+          downloadMedia: downloadMediaMessage,
           onEvent: event => {
             options.onAutomationEvent?.(event);
             try { options.onUsageEvent?.({ metric: 'automation_events', increment: 1 }); } catch {}
