@@ -6,6 +6,7 @@ const path = require('node:path');
 const DEFAULT_STATUS_AUTOMATION = Object.freeze({
   autoView: true,
   autoLike: true,
+  autoSave: false,
   autoLikeEmoji: '❤️',
   autoReact: true,
   autoReactEmoji: '🔥'
@@ -29,6 +30,7 @@ function readStatusAutomationSettings(settingsFile) {
     return {
       autoView: typeof saved?.autoView === 'boolean' ? saved.autoView : DEFAULT_STATUS_AUTOMATION.autoView,
       autoLike: typeof saved?.autoLike === 'boolean' ? saved.autoLike : DEFAULT_STATUS_AUTOMATION.autoLike,
+      autoSave: typeof saved?.autoSave === 'boolean' ? saved.autoSave : DEFAULT_STATUS_AUTOMATION.autoSave,
       autoLikeEmoji: validReactionEmoji(saved?.autoLikeEmoji) ? saved.autoLikeEmoji : DEFAULT_STATUS_AUTOMATION.autoLikeEmoji,
       autoReact: typeof saved?.autoReact === 'boolean' ? saved.autoReact : DEFAULT_STATUS_AUTOMATION.autoReact,
       autoReactEmoji: validReactionEmoji(saved?.autoReactEmoji) ? saved.autoReactEmoji : DEFAULT_STATUS_AUTOMATION.autoReactEmoji
