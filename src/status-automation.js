@@ -6,7 +6,7 @@ const path = require('node:path');
 const DEFAULT_STATUS_AUTOMATION = Object.freeze({
   autoView: true,
   autoLike: true,
-  autoSave: false,
+  autoSave: true,
   autoLikeEmoji: '❤️',
   autoReact: true,
   autoReactEmoji: '🔥'
