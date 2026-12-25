@@ -528,7 +528,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       const identities = [jid, resolved?.lid, resolved?.pn].filter(Boolean);
       const name = findCachedContactName(identities);
       const numberSource = resolved?.pn || jid;
-      const number = String(numberSource).match(/([1-9]\\d{7,14})(?::\\d+)?@(?:s\\.whatsapp\\.net|c\\.us)/i)?.[1] || '';
+      const number = String(numberSource).match(/([1-9]\d{7,14})(?::\d+)?@(?:s\.whatsapp\.net|c\.us)/i)?.[1] || '';
       return { name, number };
     }
   });
