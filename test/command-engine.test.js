@@ -18,8 +18,8 @@ function createEngine() {
 test('NexaBot registers all planned commands', () => {
   const engine = createEngine();
 
-  assert.equal(engine.list().length, 33);
-  assert.equal(plannedCommands.length, 33);
+  assert.equal(engine.list().length, 35);
+  assert.equal(plannedCommands.length, 35);
 });
 
 test('Command parser reads commands and arguments', () => {
@@ -1192,7 +1192,7 @@ test('createNexaBot gives developers full access to all command permissions', as
     execute: async () => 'Developer access granted'
   });
 
-  assert.equal(engine.list().length, 34);
+  assert.equal(engine.list().length, 36);
 
   const developerDeployerCommand = await engine.handle({
     text: '.ping',
