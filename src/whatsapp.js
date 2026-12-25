@@ -1044,10 +1044,22 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             messageId,
             transcriptLength: transcript.length
           });
-          await handleBaileysMessage({
-            ...raw,
-            message: { conversation: transcript }
-          });
+          // Voice notes are transcribed, but ordinary spoken conversation must
+          // never trigger an automatic AI response. Only an explicit NexaBot
+          // command (for example, .ai ...) is passed to the command router.
+          const parsedVoiceCommand = commandEngine.parse?.(transcript);
+          if (parsedVoiceCommand) {
+            await handleBaileysMessage({
+              ...raw,
+              message: { conversation: transcript }
+            });
+          } else {
+            console.info('[WhatsApp] Voice-note transcript stored without auto-reply:', {
+              clientId: client.nexabotAuth?.clientId || null,
+              messageId,
+              transcriptLength: transcript.length
+            });
+          }
         } catch (error) {
           const notConfigured = error?.code === 'TRANSCRIPTION_NOT_CONFIGURED';
           console.warn('[WhatsApp] Voice-note transcription failed:', {
