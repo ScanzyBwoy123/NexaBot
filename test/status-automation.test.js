@@ -95,7 +95,7 @@ test('status automation commands persist independent toggles and emoji values', 
   }
 });
 
-test('WA-AutoBot-style worker privately processes a status and sends one dynamic reaction', async () => {
+test('Status worker records a view receipt and sends one rotating reaction', async () => {
   const temp = temporarySettingsFile();
   const sent = [];
   const diagnostics = [];
