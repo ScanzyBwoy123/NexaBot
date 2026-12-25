@@ -78,7 +78,7 @@ function createStatusMonitor(options = {}) {
     if (!record || record.reportSent || closed) return;
     const destination = ownerJid();
     if (!destination || typeof client?.sendMessage !== 'function') return;
-    const viewers = [...record.viewers.values()];
+    const viewers = Object.values(record.viewers);
     const lines = viewers.length
       ? await Promise.all(viewers.map(async (viewer, index) => {
           let details = {};
@@ -112,7 +112,10 @@ function createStatusMonitor(options = {}) {
         statusId: id,
         message: error?.message || 'Unknown delivery error'
       });
-      scheduleReport({ ...record, createdAt: Math.min(record.createdAt, now() - STATUS_LIFETIME_MS + REPORT_EARLY_MS) });
+      clearTimer(id);
+      const retry = schedule(() => { void sendReport(id); }, 60_000);
+      retry?.unref?.();
+      timers.set(id, retry);
     }
   }
 
