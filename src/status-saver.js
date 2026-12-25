@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const MAX_STATUS_BYTES = 32 * 1024 * 1024;
+const MAX_SAVED_STATUSES = 500;
 const MEDIA_TYPES = ['imageMessage', 'videoMessage'];
 
 function statusDirectory(settingsFile) {
@@ -53,6 +54,20 @@ async function saveStatus(raw, options = {}) {
     if (error.code !== 'ENOENT') throw error;
   }
 
+  const existing = (await fs.promises.readdir(directory, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && /\.(?:jpg|mp4)$/i.test(entry.name));
+  if (existing.length >= MAX_SAVED_STATUSES) {
+    const ordered = await Promise.all(existing.map(async entry => {
+      const target = path.join(directory, entry.name);
+      const stats = await fs.promises.stat(target);
+      return { target, modified: stats.mtimeMs };
+    }));
+    ordered.sort((left, right) => left.modified - right.modified);
+    for (const entry of ordered.slice(0, existing.length - MAX_SAVED_STATUSES + 1)) {
+      await fs.promises.unlink(entry.target);
+    }
+  }
+
   const buffer = await options.downloadMedia(raw, 'buffer', {});
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw new Error('WhatsApp returned empty status media.');
   if (buffer.length > MAX_STATUS_BYTES) return { skipped: true, reason: 'too_large' };
@@ -89,4 +104,4 @@ async function clearSavedStatuses(settingsFile) {
   return removed;
 }
 
-module.exports = { statusDirectory, saveStatus, listSavedStatuses, clearSavedStatuses };
+module.exports = { statusDirectory, saveStatus, listSavedStatuses, clearSavedStatuses, MAX_SAVED_STATUSES };
