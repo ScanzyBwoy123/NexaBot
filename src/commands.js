@@ -282,7 +282,7 @@ function createCommands(options = {}) {
           }
           try {
             const updated = updateStatusMonitorEnabled(options.settingsFile, requested === 'on');
-            return { message: `✅ Status Monitor is now ${updated ? 'ON' : 'OFF'}.${updated ? '\\nViewer reports will be sent to the configured owner's DM.' : '\\nStatus viewer reports are paused.'}` };
+            return { message: `✅ Status Monitor is now ${updated ? 'ON' : 'OFF'}.${updated ? '\\nViewer reports will be sent to the configured owner DM.' : '\\nStatus viewer reports are paused.'}` };
           } catch (error) {
             return { message: error.message || 'Could not save Status Monitor settings.' };
           }
