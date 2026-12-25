@@ -21,6 +21,7 @@ const { createStatusEngine, createStatusClientAdapter } = require('./status-engi
 const { readAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, createAbuseTracker } = require('./abuse');
 const { createAudioTranscriber } = require('./audio-transcription');
+const { createStatusMonitor } = require('./status-monitor');
 
 async function resolveBaileysVersion(options = {}) {
   const fetchVersion = options.fetchLatestVersion || fetchLatestBaileysVersion;
@@ -517,6 +518,21 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
     model: handlers.transcriptionModel,
     fetch: handlers.transcriptionFetch
   });
+
+  const statusMonitor = createStatusMonitor({
+    settingsFile: commandEngine.settingsFile,
+    client,
+    ownerId: commandEngine.ownerId,
+    resolveViewer: async jid => {
+      const resolved = identityResolver ? await identityResolver.resolve(jid) : null;
+      const identities = [jid, resolved?.lid, resolved?.pn].filter(Boolean);
+      const name = findCachedContactName(identities);
+      const numberSource = resolved?.pn || jid;
+      const number = String(numberSource).match(/([1-9]\\d{7,14})(?::\\d+)?@(?:s\\.whatsapp\\.net|c\\.us)/i)?.[1] || '';
+      return { name, number };
+    }
+  });
+  client.nexabotStatusMonitor = statusMonitor;
 
   function messageIdOf(message) {
     return message?.key?.id || message?.id?._serialized || null;
@@ -1145,7 +1161,10 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       });
       for (const message of event?.messages || []) {
         if (message?.key?.remoteJid === 'status@broadcast') {
-          try { handlers.onStatusMessage?.(message); } catch (error) {
+          try {
+            if (message.key.fromMe) statusMonitor.recordStatus(message);
+            handlers.onStatusMessage?.(message);
+          } catch (error) {
             handlers.onAutomationError?.(error, { action: 'status_event' });
           }
           continue;
@@ -1173,6 +1192,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             handlers.onMessageError?.(error, message);
           });
         }
+      }
+    });
+    client.ev.on('message-receipt.update', updates => {
+      for (const update of updates || []) {
+        void statusMonitor.recordReceipt(update).catch(error => {
+          handlers.onAutomationError?.(error, { action: 'status_view_receipt' });
+        });
       }
     });
     client.ev.on('messages.delete', event => {
