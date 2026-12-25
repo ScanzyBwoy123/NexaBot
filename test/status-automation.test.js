@@ -42,6 +42,7 @@ test('status automation defaults start automatically and keep separate emoji def
   assert.deepEqual(readStatusAutomationSettings(null), {
     autoView: true,
     autoLike: true,
+    autoSave: false,
     autoLikeEmoji: '❤️',
     autoReact: true,
     autoReactEmoji: '🔥'
@@ -77,6 +78,7 @@ test('status automation commands persist independent toggles and emoji values', 
     assert.deepEqual(readStatusAutomationSettings(temp.file), {
       autoView: true,
       autoLike: true,
+      autoSave: false,
       autoLikeEmoji: '💚',
       autoReact: true,
       autoReactEmoji: '🔥'
@@ -188,4 +190,53 @@ test('dynamic auto-like chooser always returns an allowed emoji', () => {
   assert.ok(AUTO_LIKE_EMOJIS.includes(chooseAutoLikeEmoji()));
   assert.equal(chooseAutoLikeEmoji(() => 0), AUTO_LIKE_EMOJIS[0]);
   assert.equal(chooseAutoLikeEmoji(() => 0.999), AUTO_LIKE_EMOJIS.at(-1));
+});
+
+
+test('Auto Status Saver command persists its toggle for the account', async () => {
+  const temp = temporarySettingsFile();
+  try {
+    const engine = createNexaBot({
+      developerIds: [],
+      deployerId: '233240000888',
+      settingsFile: temp.file
+    });
+    const enabled = await runCommand(engine, '.autosave on');
+    assert.match(enabled.text || enabled, /Auto Status Saver is now ON/);
+    assert.equal(readStatusAutomationSettings(temp.file).autoSave, true);
+    const status = await runCommand(engine, '.autosave status');
+    assert.match(status.text || status, /Scope: Everyone's WhatsApp statuses/);
+  } finally {
+    temp.cleanup();
+  }
+});
+
+test('Auto Status Saver downloads and stores photo statuses from any participant', async () => {
+  const temp = temporarySettingsFile();
+  const savedEvents = [];
+  try {
+    const adapter = createStatusClientAdapter({ user: { id: '233240000888@s.whatsapp.net' } });
+    const engine = createStatusEngine();
+    fs.writeFileSync(temp.file, JSON.stringify({
+      statusAutomation: { autoSave: true, autoView: false, autoLike: false, autoReact: false }
+    }));
+    engine.start('test-account', adapter, {
+      settingsFile: temp.file,
+      downloadMedia: async () => Buffer.from('fake-image-bytes'),
+      onEvent: event => savedEvents.push(event)
+    });
+    const status = statusMessage('public-photo', { participant: '233259999111@s.whatsapp.net' });
+    status.message = { imageMessage: { mimetype: 'image/jpeg' } };
+    status.messageTimestamp = 1798180000;
+    adapter.publish(status);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const { listSavedStatuses } = require('../src/status-saver');
+    const files = await listSavedStatuses(temp.file);
+    assert.equal(files.length, 1);
+    assert.match(files[0].name, /233259999111_public-photo\.jpg$/);
+    assert.ok(savedEvents.some(event => event.event === 'status_saved'));
+    engine.stop('test-account');
+  } finally {
+    temp.cleanup();
+  }
 });
