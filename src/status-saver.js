@@ -40,7 +40,8 @@ async function saveStatus(raw, options = {}) {
   await fs.promises.mkdir(directory, { recursive: true, mode: 0o700 });
   const key = raw.key || {};
   const id = safePart(key.id);
-  const sender = safePart(key.participant || key.participantPn || key.participantAlt);
+  const senderId = key.participant || key.participantPn || key.participantAlt || 'unknown';
+  const sender = safePart(String(senderId).split('@')[0].split(':')[0]);
   const timestamp = Number(raw.messageTimestamp) > 0
     ? Number(raw.messageTimestamp) * 1000
     : Date.now();
