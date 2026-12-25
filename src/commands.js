@@ -8,6 +8,7 @@ const { readAbuseSettings, updateAbuseSettings } = require('./abuse');
 const { listSavedStatuses, clearSavedStatuses } = require('./status-saver');
 
 const plannedCommands = [
+  ['ai', 'Ask the AI a question when explicitly requested.', 'deployer'],
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
@@ -44,6 +45,7 @@ const plannedCommands = [
 ];
 
 const activeCommands = new Set([
+  'ai',
   'bot', 'settings', 'mission', 'about', 'support', 'privacy', 'terms', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
   'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'autosave', 'statuslist', 'statusclear', 'antidelete', 'abuse', 'vv'
@@ -104,6 +106,48 @@ function createCommands(options = {}) {
   return plannedCommands.map(([name, description, permission]) => {
     let execute;
     switch (name) {
+      case 'ai':
+        execute = async ({ args }) => {
+          const prompt = args.join(' ').trim();
+          if (!prompt) return { message: `Usage: ${getPrefix()}ai <your question>\\nExample: ${getPrefix()}ai Explain hypertension` };
+          if (prompt.length > 4000) return { message: 'Your AI question is too long. Please keep it under 4000 characters.' };
+          const apiKey = process.env.GROQ_API_KEY || '';
+          if (!apiKey) return { message: 'AI is not configured. Add GROQ_API_KEY to the NexaBot service environment.' };
+          const fetchImpl = options.fetch || globalThis.fetch;
+          if (typeof fetchImpl !== 'function') return { message: 'AI service is unavailable in this Node.js runtime.' };
+          let response;
+          try {
+            response = await fetchImpl('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                model: process.env.NEXABOT_AI_MODEL || 'llama-3.3-70b-versatile',
+                messages: [
+                  { role: 'system', content: 'You are NexaBot AI. Give clear, useful, concise answers.' },
+                  { role: 'user', content: prompt }
+                ],
+                temperature: 0.7,
+                max_tokens: 900
+              }),
+              signal: AbortSignal.timeout(45000)
+            });
+          } catch (error) {
+            return { message: 'Could not reach Groq AI. Please try again shortly.' };
+          }
+          let payload = {};
+          try { payload = await response.json(); } catch {}
+          if (!response.ok) {
+            const detail = payload?.error?.message;
+            return { message: typeof detail === 'string' ? `Groq AI error: ${detail.slice(0, 220)}` : `Groq AI returned HTTP ${response.status}.` };
+          }
+          const answer = payload?.choices?.[0]?.message?.content;
+          if (typeof answer !== 'string' || !answer.trim()) return { message: 'Groq AI returned an empty answer. Please try again.' };
+          return { message: answer.trim().slice(0, 3500) };
+        };
+        break;
       case 'abuse':
         execute = async ({ args }) => {
           const requested = (args[0] || '').toLowerCase();
