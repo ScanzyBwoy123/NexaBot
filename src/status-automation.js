@@ -12,7 +12,7 @@ const DEFAULT_STATUS_AUTOMATION = Object.freeze({
   autoReactEmoji: '🔥'
 });
 
-const AUTO_LIKE_EMOJIS = Object.freeze(['💕', '❤️', '💘', '😘', '😍', '🥰', '😂', '😇', '😅', '🫶', '👏', '🙏', '💋', '🐢', '🐍', '🕸️', '🦂', '🐎', '🌹', '🔥', '⭐️', '🌎', '🍏', '🍇', '🤸‍♀️', '✈️', '🧨']);
+const AUTO_LIKE_EMOJIS = Object.freeze(['💕', '❤️', '💘', '😘', '😍', '🥰', '😂', '😍', '😇', '😅', '🫶', '👏', '🙏', '💋', '🐢', '🐍', '🕸️', '🦂', '🐎', '🌹', '🔥', '⭐️', '🌎', '🍏', '🍇', '🤸‍♀️', '✈️', '🧨']);
 
 function chooseAutoLikeEmoji(random = Math.random) {
   const index = Math.floor(random() * AUTO_LIKE_EMOJIS.length);
