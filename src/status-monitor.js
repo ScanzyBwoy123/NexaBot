@@ -134,10 +134,12 @@ function createStatusMonitor(options = {}) {
     const record = existing || {
       id: key.id,
       createdAt,
-      caption: String(caption).replace(/\s+/g, ' ').slice(0, 120),
+      caption: '',
       viewers: {},
       reportSent: false
     };
+    record.createdAt = createdAt;
+    record.caption = String(caption).replace(/\s+/g, ' ').slice(0, 120) || record.caption;
     records.set(key.id, record);
     persist();
     scheduleReport(record);
