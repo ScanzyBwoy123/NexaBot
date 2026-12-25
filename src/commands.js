@@ -177,14 +177,14 @@ function createCommands(options = {}) {
           const requested = (args[0] || '').toLowerCase();
           const current = readStatusAutomationSettings(options.settingsFile);
           if (!requested || requested === 'status') {
-            return { message: \`💾 *Auto Status Saver*\nStatus: \${current.autoSave ? 'ON' : 'OFF'}\nScope: Everyone's WhatsApp statuses\nMedia: Photos and videos\nUsage: \${getPrefix()}autosave on|off\` };
+            return { message: `💾 *Auto Status Saver*\nStatus: ${current.autoSave ? 'ON' : 'OFF'}\nScope: Everyone's WhatsApp statuses\nMedia: Photos and videos\nUsage: ${getPrefix()}autosave on|off` };
           }
           if (!['on', 'off'].includes(requested)) {
-            return { message: \`Usage: \${getPrefix()}autosave on|off\` };
+            return { message: `Usage: ${getPrefix()}autosave on|off` };
           }
           try {
             const updated = updateStatusAutomationSettings(options.settingsFile, { autoSave: requested === 'on' });
-            return { message: \`✅ Auto Status Saver is now \${updated.autoSave ? 'ON' : 'OFF'}.\n\${updated.autoSave ? 'New photo and video statuses from everyone will be saved automatically.' : 'Automatic status saving has been paused.'}\` };
+            return { message: `✅ Auto Status Saver is now ${updated.autoSave ? 'ON' : 'OFF'}.\n${updated.autoSave ? 'New photo and video statuses from everyone will be saved automatically.' : 'Automatic status saving has been paused.'}` };
           } catch (error) {
             return { message: error.message || 'Could not save Auto Status Saver settings.' };
           }
@@ -196,7 +196,7 @@ function createCommands(options = {}) {
             const files = await listSavedStatuses(options.settingsFile, 15);
             if (!files.length) return { message: '📂 No saved status photos or videos yet.' };
             return { message: '💾 *Recently Saved Statuses*\n' + files.map((file, index) =>
-              \`\${index + 1}. \${file.name} (\${(file.size / 1024 / 1024).toFixed(2)} MB)\`
+              `${index + 1}. ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`
             ).join('\n') + '\n\nSaved files are stored in this NexaBot account’s Status Saver folder.' };
           } catch (error) {
             return { message: error.message || 'Could not read saved statuses.' };
@@ -207,7 +207,7 @@ function createCommands(options = {}) {
         execute = async () => {
           try {
             const removed = await clearSavedStatuses(options.settingsFile);
-            return { message: \`🗑️ Deleted \${removed} saved status file\${removed === 1 ? '' : 's'}.\` };
+            return { message: `🗑️ Deleted ${removed} saved status file${removed === 1 ? '' : 's'}.` };
           } catch (error) {
             return { message: error.message || 'Could not clear saved statuses.' };
           }
