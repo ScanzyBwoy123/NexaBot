@@ -9,6 +9,7 @@ const { listSavedStatuses, clearSavedStatuses } = require('./status-saver');
 
 const plannedCommands = [
   ['ai', 'Ask the AI a question when explicitly requested.', 'deployer'],
+  ['autotranscript', 'Turn automatic voice-note transcription on or off.', 'deployer'],
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
@@ -45,7 +46,7 @@ const plannedCommands = [
 ];
 
 const activeCommands = new Set([
-  'ai',
+  'ai', 'autotranscript',
   'bot', 'settings', 'mission', 'about', 'support', 'privacy', 'terms', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
   'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'autosave', 'statuslist', 'statusclear', 'antidelete', 'abuse', 'vv'
@@ -146,6 +147,39 @@ function createCommands(options = {}) {
           const answer = payload?.choices?.[0]?.message?.content;
           if (typeof answer !== 'string' || !answer.trim()) return { message: 'Groq AI returned an empty answer. Please try again.' };
           return { message: answer.trim().slice(0, 3500) };
+        };
+        break;
+      case 'autotranscript':
+        execute = async ({ args }) => {
+          const requested = (args[0] || '').toLowerCase();
+          let settings = {};
+          try {
+            if (options.settingsFile && fs.existsSync(options.settingsFile)) {
+              settings = JSON.parse(fs.readFileSync(options.settingsFile, 'utf8'));
+              if (!settings || typeof settings !== 'object' || Array.isArray(settings)) settings = {};
+            }
+          } catch {
+            return { message: 'Could not read voice transcription settings.' };
+          }
+          const enabled = settings.autoTranscript === true;
+          if (!requested) {
+            return { message: `🎙️ *Auto Transcript*\\nStatus: ${enabled ? 'ON' : 'OFF'}\\nUsage: ${getPrefix()}autotranscript on|off\\nWhen OFF, voice notes are handled normally and are not transcribed.` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: `Usage: ${getPrefix()}autotranscript on|off` };
+          }
+          if (!options.settingsFile) return { message: 'Settings storage is unavailable for this account.' };
+          try {
+            settings.autoTranscript = requested === 'on';
+            const file = path.resolve(options.settingsFile);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            const temporary = `${file}.tmp-${process.pid}`;
+            fs.writeFileSync(temporary, JSON.stringify(settings, null, 2), { mode: 0o600 });
+            fs.renameSync(temporary, file);
+            return { message: `✅ Automatic voice transcription is now ${settings.autoTranscript ? 'ON' : 'OFF'}.${settings.autoTranscript ? '\\nVoice notes will be transcribed and the text returned in chat.' : '\\nVoice notes will be left alone; no transcript will be sent.'}` };
+          } catch (error) {
+            return { message: error.message || 'Could not save voice transcription settings.' };
+          }
         };
         break;
       case 'abuse':
