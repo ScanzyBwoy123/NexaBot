@@ -1044,20 +1044,14 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             messageId,
             transcriptLength: transcript.length
           });
-          // Voice notes are transcribed, but ordinary spoken conversation must
-          // never trigger an automatic AI response. Only an explicit NexaBot
-          // command (for example, .ai ...) is passed to the command router.
+          // Show the transcription in WhatsApp without starting an AI conversation.
+          await client.sendMessage(chatId, { text: `📝 *Voice note transcript:*\n\n${transcript}` });
+          // Only explicit NexaBot commands in the spoken transcript reach the command router.
           const parsedVoiceCommand = commandEngine.parse?.(transcript);
           if (parsedVoiceCommand) {
             await handleBaileysMessage({
               ...raw,
               message: { conversation: transcript }
-            });
-          } else {
-            console.info('[WhatsApp] Voice-note transcript stored without auto-reply:', {
-              clientId: client.nexabotAuth?.clientId || null,
-              messageId,
-              transcriptLength: transcript.length
             });
           }
         } catch (error) {
@@ -1069,7 +1063,7 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
             message: error?.message || 'Unknown transcription error'
           });
           const reply = notConfigured
-            ? '🎙️ I received your voice note, but voice transcription is not enabled yet. The NexaBot admin needs to add OPENAI_API_KEY to the service environment.'
+            ? '🎙️ I received your voice note, but voice transcription is not enabled yet. The NexaBot admin needs to add GROQ_API_KEY to the service environment.'
             : `🎙️ I couldn't transcribe that voice note. ${error?.message || 'Please try again or send it as text.'}`;
           try { await client.sendMessage(chatId, { text: reply }); } catch {}
         } finally {
