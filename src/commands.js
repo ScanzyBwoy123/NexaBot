@@ -5,11 +5,15 @@ const path = require('node:path');
 const { readStatusAutomationSettings, updateStatusAutomationSettings, validReactionEmoji } = require('./status-automation');
 const { readAntideleteSettings, updateAntideleteSettings } = require('./antidelete');
 const { readAbuseSettings, updateAbuseSettings } = require('./abuse');
+const { listSavedStatuses, clearSavedStatuses } = require('./status-saver');
 
 const plannedCommands = [
   ['autoview', 'Automatically view eligible contact statuses.', 'deployer'],
   ['autolike', 'Automatically react to eligible statuses.', 'deployer'],
   ['autoreact', 'Automatically react to statuses with a separate emoji.', 'deployer'],
+  ['autosave', 'Automatically save status photos and videos from everyone.', 'deployer'],
+  ['statuslist', 'List recently saved WhatsApp statuses.', 'deployer'],
+  ['statusclear', 'Delete saved WhatsApp status media.', 'deployer'],
   ['vv', 'Handle eligible View Once media.', 'deployer'],
   ['antidelete', 'Privately notify the bot deployer about recoverable deleted messages.', 'deployer'],
   ['abuse', 'Configure abusive-message filtering.', 'owner'],
@@ -42,7 +46,7 @@ const plannedCommands = [
 const activeCommands = new Set([
   'bot', 'settings', 'mission', 'about', 'support', 'privacy', 'terms', 'menu', 'ping', 'alive', 'uptime', 'help',
   'owner', 'ownerinfo', 'setprefix', 'groupinfo', 'admins', 'tagall',
-  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'antidelete', 'abuse', 'vv'
+  'block', 'unblock', 'clear', 'report', 'autoview', 'autolike', 'autoreact', 'autosave', 'statuslist', 'statusclear', 'antidelete', 'abuse', 'vv'
 ]);
 
 function formatUptime(totalSeconds) {
@@ -165,6 +169,47 @@ function createCommands(options = {}) {
             return { message: `✅ *${name}* is now ${updated[setting] ? 'ON' : 'OFF'}.${emoji}\nSettings saved for this WhatsApp account.` };
           } catch (error) {
             return { message: error.message || 'Could not save automation settings.' };
+          }
+        };
+        break;
+      case 'autosave':
+        execute = async ({ args }) => {
+          const requested = (args[0] || '').toLowerCase();
+          const current = readStatusAutomationSettings(options.settingsFile);
+          if (!requested || requested === 'status') {
+            return { message: \`💾 *Auto Status Saver*\nStatus: \${current.autoSave ? 'ON' : 'OFF'}\nScope: Everyone's WhatsApp statuses\nMedia: Photos and videos\nUsage: \${getPrefix()}autosave on|off\` };
+          }
+          if (!['on', 'off'].includes(requested)) {
+            return { message: \`Usage: \${getPrefix()}autosave on|off\` };
+          }
+          try {
+            const updated = updateStatusAutomationSettings(options.settingsFile, { autoSave: requested === 'on' });
+            return { message: \`✅ Auto Status Saver is now \${updated.autoSave ? 'ON' : 'OFF'}.\n\${updated.autoSave ? 'New photo and video statuses from everyone will be saved automatically.' : 'Automatic status saving has been paused.'}\` };
+          } catch (error) {
+            return { message: error.message || 'Could not save Auto Status Saver settings.' };
+          }
+        };
+        break;
+      case 'statuslist':
+        execute = async () => {
+          try {
+            const files = await listSavedStatuses(options.settingsFile, 15);
+            if (!files.length) return { message: '📂 No saved status photos or videos yet.' };
+            return { message: '💾 *Recently Saved Statuses*\n' + files.map((file, index) =>
+              \`\${index + 1}. \${file.name} (\${(file.size / 1024 / 1024).toFixed(2)} MB)\`
+            ).join('\n') + '\n\nSaved files are stored in this NexaBot account’s Status Saver folder.' };
+          } catch (error) {
+            return { message: error.message || 'Could not read saved statuses.' };
+          }
+        };
+        break;
+      case 'statusclear':
+        execute = async () => {
+          try {
+            const removed = await clearSavedStatuses(options.settingsFile);
+            return { message: \`🗑️ Deleted \${removed} saved status file\${removed === 1 ? '' : 's'}.\` };
+          } catch (error) {
+            return { message: error.message || 'Could not clear saved statuses.' };
           }
         };
         break;
