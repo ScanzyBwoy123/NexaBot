@@ -1,13 +1,8 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { readStatusAutomationSettings } = require('./status-automation');
+const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS } = require('./status-automation');
 const { saveStatus } = require('./status-saver');
-
-const AUTO_REACTION_EMOJIS = Object.freeze([
-  '💕', '❤️', '💘', '😘', '😍', '🥰', '😂', '😍', '😇', '😅', '🫶', '👏', '🙏', '💋',
-  '🐢', '🐍', '🕸️', '🦂', '🐎', '🌹', '🔥', '⭐️', '🌎', '🍏', '🍇', '🤸‍♀️', '✈️', '🧨'
-]);
 
 function createStatusClientAdapter(socket) {
   const client = new EventEmitter();
@@ -116,8 +111,8 @@ class StatusEngine {
   }
 
   nextEmoji(worker) {
-    const choices = AUTO_REACTION_EMOJIS.filter(emoji => emoji !== worker.lastEmoji);
-    const emoji = choices[Math.floor(Math.random() * choices.length)] || AUTO_REACTION_EMOJIS[0];
+    const choices = AUTO_LIKE_EMOJIS.filter(emoji => emoji !== worker.lastEmoji);
+    const emoji = choices[Math.floor(Math.random() * choices.length)] || AUTO_LIKE_EMOJIS[0];
     worker.lastEmoji = emoji;
     return emoji;
   }
