@@ -58,7 +58,7 @@ test('uploads voice note and returns the recognized transcript', async () => {
   });
 
   assert.equal(transcript, '.ping');
-  assert.equal(request.url, 'https://api.openai.com/v1/audio/transcriptions');
+  assert.equal(request.url, 'https://api.groq.com/openai/v1/audio/transcriptions');
   assert.equal(request.options.method, 'POST');
   assert.equal(request.options.headers.Authorization, 'Bearer test-key');
   assert.equal(request.options.body.get('model'), 'test-transcription-model');
