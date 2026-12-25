@@ -8,7 +8,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createNexaBot } = require('../src');
 const { readStatusAutomationSettings, AUTO_LIKE_EMOJIS, chooseAutoLikeEmoji } = require('../src/status-automation');
-const { createStatusEngine, createStatusClientAdapter } = require('../src/status-engine');
+const { createStatusEngine, createStatusClientAdapter, AUTO_REACTION_EMOJIS } = require('../src/status-engine');
 
 function temporarySettingsFile() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'nexabot-status-'));
