@@ -1,7 +1,8 @@
 'use strict';
 
 const { EventEmitter } = require('node:events');
-const { readStatusAutomationSettings, chooseAutoLikeEmoji } = require('./status-automation');
+const { readStatusAutomationSettings } = require('./status-automation');
+const { saveStatus } = require('./status-saver');
 
 const AUTO_REACTION_EMOJIS = Object.freeze([
   '❤️', '😍', '🔥', '😂', '🥰', '👏', '💯', '💕',
@@ -70,6 +71,7 @@ class StatusEngine {
       settingsFile: options.settingsFile,
       onEvent: options.onEvent,
       onError: options.onError,
+      downloadMedia: options.downloadMedia,
       running: true,
       processed: new Set(),
       lastEmoji: null,
@@ -136,8 +138,22 @@ class StatusEngine {
 
     this.emit(worker, 'status_received', {
       autoViewEnabled: settings.autoView,
-      reactionEnabled: Boolean(reaction)
+      reactionEnabled: Boolean(reaction),
+      autoSaveEnabled: settings.autoSave
     });
+
+    if (settings.autoSave) {
+      try {
+        const saved = await saveStatus(message.raw, {
+          settingsFile: worker.settingsFile,
+          downloadMedia: worker.downloadMedia
+        });
+        if (saved.saved) this.emit(worker, 'status_saved', { fileName: saved.fileName, mediaType: saved.type, bytes: saved.bytes });
+        else if (saved.reason !== 'duplicate' && saved.reason !== 'unsupported') this.emit(worker, 'status_save_skipped', { reason: saved.reason });
+      } catch (error) {
+        this.report(worker, error, 'auto_save');
+      }
+    }
 
     // Match WA-AutoBot: AutoView processes the status locally and does not
     // send a read receipt, so the account is not added to the viewer list.
