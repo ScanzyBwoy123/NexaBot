@@ -210,4 +210,4 @@ function createStatusEngine() {
   return new StatusEngine();
 }
 
-module.exports = { createStatusEngine, createStatusClientAdapter, StatusEngine };
+module.exports = { createStatusEngine, createStatusClientAdapter, StatusEngine, AUTO_REACTION_EMOJIS };
