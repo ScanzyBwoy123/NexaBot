@@ -1157,6 +1157,9 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
         messageCount: Array.isArray(event?.messages) ? event.messages.length : 0,
         statusMessageCount: Array.isArray(event?.messages)
           ? event.messages.filter(message => message?.key?.remoteJid === 'status@broadcast').length
+          : 0,
+        ownStatusMessageCount: Array.isArray(event?.messages)
+          ? event.messages.filter(message => message?.key?.remoteJid === 'status@broadcast' && message?.key?.fromMe === true).length
           : 0
       });
       for (const message of event?.messages || []) {
@@ -1195,6 +1198,13 @@ function registerMessageHandler(client, commandEngine, handlers = {}) {
       }
     });
     client.ev.on('message-receipt.update', updates => {
+      const statusReceipts = (updates || []).filter(update => update?.key?.remoteJid === 'status@broadcast');
+      if (statusReceipts.length) {
+        console.info('[WhatsApp] Status receipt event received:', {
+          count: statusReceipts.length,
+          readCount: statusReceipts.filter(update => Boolean(update?.receipt?.readTimestamp)).length
+        });
+      }
       for (const update of updates || []) {
         void statusMonitor.recordReceipt(update).catch(error => {
           handlers.onAutomationError?.(error, { action: 'status_view_receipt' });
