@@ -55,10 +55,20 @@ function createStatusMonitor(options = {}) {
   }
 
   function ownerJid() {
-    const digits = String(options.ownerId || '').replace(/\D/g, '');
-    return /^[1-9]\d{7,14}$/.test(digits) ? `${digits}@s.whatsapp.net` : '';
+    const configured = String(options.ownerId || '').replace(/\D/g, '');
+    if (/^[1-9]\d{7,14}$/.test(configured)) return `${configured}@s.whatsapp.net`;
+    const connected = String(client?.user?.id || client?.user?.jid || '');
+    const phone = connected.match(/([1-9]\d{7,14})(?::\d+)?@s\.whatsapp\.net/i)?.[1];
+    return phone ? `${phone}@s.whatsapp.net` : '';
   }
 
+  function retryReport(id, reason) {
+    console.warn('[WhatsApp] Status report will retry:', { statusId: id, reason });
+    clearTimer(id);
+    const retry = schedule(() => { void sendReport(id); }, 60_000);
+    retry?.unref?.();
+    timers.set(id, retry);
+  }
   function clearTimer(id) {
     const timer = timers.get(id);
     if (timer) cancel(timer);
@@ -78,7 +88,14 @@ function createStatusMonitor(options = {}) {
     const record = records.get(id);
     if (!record || record.reportSent || closed) return;
     const destination = ownerJid();
-    if (!destination || typeof client?.sendMessage !== 'function') return;
+    if (!destination) {
+      retryReport(id, 'No valid owner WhatsApp number is configured or available on the connected socket.');
+      return;
+    }
+    if (typeof client?.sendMessage !== 'function') {
+      retryReport(id, 'WhatsApp sendMessage is unavailable.');
+      return;
+    }
     const viewers = Object.values(record.viewers);
     const lines = viewers.length
       ? await Promise.all(viewers.map(async (viewer, index) => {
@@ -113,10 +130,7 @@ function createStatusMonitor(options = {}) {
         statusId: id,
         message: error?.message || 'Unknown delivery error'
       });
-      clearTimer(id);
-      const retry = schedule(() => { void sendReport(id); }, 60_000);
-      retry?.unref?.();
-      timers.set(id, retry);
+      retryReport(id, error?.message || 'Unknown delivery error');
     }
   }
 
@@ -143,6 +157,11 @@ function createStatusMonitor(options = {}) {
     records.set(key.id, record);
     persist();
     scheduleReport(record);
+    console.info('[WhatsApp] Own status registered for viewer monitoring:', {
+      statusId: record.id,
+      postedAt: record.createdAt,
+      viewerCount: Object.keys(record.viewers).length
+    });
     return true;
   }
 
@@ -162,6 +181,10 @@ function createStatusMonitor(options = {}) {
     record.viewers[viewerJid] = { jid: viewerJid, readAt: Number(receipt.readTimestamp) * 1000 };
     persist();
     scheduleReport(record);
+    console.info('[WhatsApp] Status viewer receipt recorded:', {
+      statusId: record.id,
+      viewerCount: Object.keys(record.viewers).length
+    });
     return true;
   }
 
