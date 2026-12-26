@@ -19,7 +19,7 @@ function createNexaBot(options = {}) {
   const developerIds = options.developerIds ??
     (process.env.DEVELOPER_IDS ?? '').split(',').map(id => id.trim()).filter(Boolean);
   const deployerId = options.deployerId ?? process.env.DEPLOYER_ID ?? '';
-  const ownerId = options.ownerId ?? process.env.OWNER_ID ?? '233554279349';
+  const ownerId = options.ownerId || deployerId || process.env.OWNER_ID || '233554279349';
 
   const savedPrefix = readSavedPrefix(options.settingsFile);
   const initialPrefix = options.prefix ?? savedPrefix ?? process.env.COMMAND_PREFIX ?? '.';
