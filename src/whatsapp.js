@@ -1365,6 +1365,9 @@ async function startWhatsApp(options = {}) {
         });
       }
       if (update.connection !== 'close' || stopped) return;
+      // Stop this socket's status-monitor timers immediately. A replacement
+      // socket will create a fresh monitor and re-arm persisted reports.
+      socket.nexabotStatusMonitor?.stop?.();
       statusEngine.stop(clientId);
       statusAdapter = null;
       const disconnectError = update.lastDisconnect?.error;
