@@ -27,15 +27,16 @@ function writeSettings(settingsFile, settings) {
   fs.renameSync(temporary, file);
 }
 
-function isStatusMonitorEnabled(settingsFile) {
-  return readSettings(settingsFile).statusMonitorEnabled !== false;
+function isStatusMonitorEnabled() {
+  // Status Monitor is intentionally disabled to prevent unwanted inbox reports.
+  return false;
 }
 
-function updateStatusMonitorEnabled(settingsFile, enabled) {
+function updateStatusMonitorEnabled(settingsFile) {
   const settings = readSettings(settingsFile);
-  settings.statusMonitorEnabled = Boolean(enabled);
+  settings.statusMonitorEnabled = false;
   writeSettings(settingsFile, settings);
-  return settings.statusMonitorEnabled;
+  return false;
 }
 
 function createStatusMonitor(options = {}) {
@@ -191,6 +192,7 @@ function createStatusMonitor(options = {}) {
   }
 
   function start() {
+    if (!isStatusMonitorEnabled(settingsFile)) return;
     const settings = readSettings(settingsFile);
     for (const item of Array.isArray(settings.statusMonitorRecords) ? settings.statusMonitorRecords : []) {
       if (!item || typeof item.id !== 'string' || !Number.isFinite(item.createdAt)) continue;
