@@ -63,11 +63,13 @@ function createStatusMonitor(options = {}) {
   }
 
   function retryReport(id, reason) {
-    console.warn('[WhatsApp] Status report will retry:', { statusId: id, reason });
+    // Do not reschedule failed reports indefinitely; one failed delivery must not
+    // create a permanent 60-second background retry loop.
+    console.warn('[WhatsApp] Status report stopped after delivery failure:', {
+      statusId: id,
+      reason
+    });
     clearTimer(id);
-    const retry = schedule(() => { void sendReport(id); }, 60_000);
-    retry?.unref?.();
-    timers.set(id, retry);
   }
   function clearTimer(id) {
     const timer = timers.get(id);
