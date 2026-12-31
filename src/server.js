@@ -156,6 +156,66 @@ async function inspectStorageReadOnly() {
   };
 }
 
+
+async function inspectTargetAccountStorageReadOnly() {
+  const accountId = '0b9d9153-ec15-44c7-b800-3a90988fc1de';
+  const storageDir = path.resolve(
+    process.env.NEXABOT_AUTH_DIR ||
+    process.env.NEXABOT_DATA_DIR ||
+    '.nexabot-auth'
+  );
+  const result = {
+    accountId,
+    storageRootExists: false,
+    accountDirectoryExists: false,
+    baileysDirectoryExists: false,
+    credsFileExists: false,
+    authFileCount: 0
+  };
+
+  async function isRealDirectory(target) {
+    try {
+      const stats = await fs.promises.lstat(target);
+      return stats.isDirectory() && !stats.isSymbolicLink();
+    } catch (error) {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  async function countRegularFiles(directory) {
+    let count = 0;
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const target = path.join(directory, entry.name);
+      if (entry.isFile()) count += 1;
+      else if (entry.isDirectory()) count += await countRegularFiles(target);
+    }
+    return count;
+  }
+
+  result.storageRootExists = await isRealDirectory(storageDir);
+  if (!result.storageRootExists) return result;
+
+  const accountDir = path.join(storageDir, accountId);
+  result.accountDirectoryExists = await isRealDirectory(accountDir);
+  if (!result.accountDirectoryExists) return result;
+
+  const authDir = path.join(accountDir, 'baileys');
+  result.baileysDirectoryExists = await isRealDirectory(authDir);
+  if (!result.baileysDirectoryExists) return result;
+
+  result.authFileCount = await countRegularFiles(authDir);
+  try {
+    const credsStats = await fs.promises.lstat(path.join(authDir, 'creds.json'));
+    result.credsFileExists = credsStats.isFile() && !credsStats.isSymbolicLink();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  return result;
+}
+
 function matchesStorageDiagnosticSecret(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
   const actualBytes = Buffer.from(provided, 'utf8');
@@ -605,6 +665,24 @@ function createRequestHandler(options = {}) {
         }
         const result = await inspectStorageReadOnly();
         sendJson(res, 200, { success: true, diagnostic: result });
+        return;
+      }
+
+
+      if (req.method === 'POST' && route === '/admin/account-storage-diagnostic') {
+        const expectedSecret = process.env.NEXABOT_STORAGE_DIAGNOSTIC_SECRET;
+        const authorization = req.headers.authorization || '';
+        const match = /^Bearer (.+)$/.exec(authorization);
+        if (!expectedSecret) {
+          sendJson(res, 503, { success: false, error: 'Storage diagnostic is not configured.' });
+          return;
+        }
+        if (!match || !matchesStorageDiagnosticSecret(match[1], expectedSecret)) {
+          sendJson(res, 401, { success: false, error: 'Unauthorized.' });
+          return;
+        }
+        const diagnostic = await inspectTargetAccountStorageReadOnly();
+        sendJson(res, 200, { success: true, diagnostic });
         return;
       }
 
